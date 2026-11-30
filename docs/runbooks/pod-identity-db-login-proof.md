@@ -4,7 +4,9 @@ Use this to prove, in one paid session, that a pod reaches AWS and PostgreSQL
 without any stored key or password, and that nothing else can. It applies to
 the dev stack (`envs/dev`) after the `modules/pod-identity` change is merged.
 It was first run for ZPP-37 on 2026-11-24 (results in the post-merge
-verification on PR #24); later sessions reuse it.
+verification on PR #24); later sessions reuse it. ZPP-70 added the
+migration-user check (Z1, ZPP-60), an idle baseline window during setup and a
+fixed L1 rule.
 
 Design decisions behind every step are in ADR-005 (IAM database
 authentication) and the ZPP-37 decision record. Pass and fail criteria below
@@ -19,7 +21,8 @@ were set before the test and must not be changed during it.
 | N1 | A pod using any other service account gets no AWS credentials | The token step fails with no credentials found |
 | N2 | The inventory pod cannot log in as the master user `pharma_admin` | Login refused |
 | N3 | The inventory pod cannot log in as another IAM-enabled user `svc_other` | Login refused |
-| L1 | The dev instance class has memory headroom for IAM authentication under the expected pool | 40 concurrent `svc_inventory` sessions held 10 minutes; all 40 succeed; zero failed `svc_inventory` logins; minimum FreeableMemory during the hold at or above the threshold written in the ticket after the baseline and before the load (see step 6) |
+| Z1 | The runtime user can use the data but never change the structure (ZPP-60) | Both tables are owned by `svc_inventory_migrate`; as `svc_inventory` over IAM, SELECT and INSERT succeed, and ALTER TABLE, CREATE TABLE, DELETE FROM `stock_adjustment` and DROP TABLE each fail with SQLSTATE 42501 |
+| L1 | The dev instance class has memory headroom for IAM authentication under the expected pool | 40 concurrent `svc_inventory` sessions held 10 minutes; all 40 succeed; zero failed `svc_inventory` logins; minimum FreeableMemory during the hold at or above **max(300 MiB, 50% of the idle baseline minimum)**, computed and written in the ticket before the load (see step 6) |
 | C1 | Nothing is left running after the session | Destroy completes and every leftover check is empty |
 
 N3 matters more than N2: `svc_other` has the `rds_iam` role, so the only thing
@@ -43,8 +46,17 @@ Do these on the laptop; none of them costs money.
 
 1. **Review this runbook** and write questions in ZPP-37.
 2. **Check your public IP** still matches the `EKS_PUBLIC_ACCESS_CIDRS` repository
-   secret (the EKS endpoint only accepts that /32, ADR-004). If it changed,
-   update the secret before the session, or kubectl will time out.
+   secret (the EKS endpoint only accepts that /32, ADR-004, and the list is
+   applied at deploy time). Run the whole session from one network: a changed
+   IP after the apply locks kubectl out. To set the secret to the current IP
+   without printing it (on the session network, before the apply):
+
+   ```bash
+   ip=$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')
+   [[ $ip =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] && printf '["%s/32"]' "$ip" \
+     | gh secret set EKS_PUBLIC_ACCESS_CIDRS --repo <owner>/zen-infra
+   unset ip
+   ```
 3. **Tools:** `aws --version` (CLI v2), `kubectl version --client`, `terraform version`,
    `jq --version`. Log in: `aws sso login --profile zpp-admin`.
 4. **Download the RDS CA bundle** (public file, used for `sslmode=verify-full`):
@@ -104,16 +116,17 @@ Do these on the laptop; none of them costs money.
    instead (`gh run rerun <run id>`) and approve it in step 1. Re-runs are only
    possible for 30 days after the original run.
 
-## Session timeline (about 2 hours)
+## Session timeline (about 2 h 30 min)
 
 | Step | What | Time box |
 |---|---|---|
-| 1 | Merge PR #24, approve the dev apply | 35 min (mostly waiting) |
-| 2 | Connect and check the association | 5 min |
+| 1 | Merge the PR (or re-run the rejected deployment), approve the dev apply | 35 min (mostly waiting) |
+| 2 | Connect, start the idle baseline window, check the association | 5 min |
 | 3 | Create database users (admin pod) | 10 min |
 | 4 | P1 + P2: positive login | 10 min |
 | 5 | N1, N2, N3: negative tests | 15 min |
-| 6 | L1: baseline, 40 sessions for 10 minutes, memory and failed logins | 25 min |
+| 5b | Z1: migration user owns the schema, runtime user refused DDL | 15 min |
+| 6 | L1: read baseline, set threshold, 40 sessions for 10 minutes | 20 min |
 | 7 | Clean up test objects | 5 min |
 | 8 | Save and mask evidence | 5 min |
 | 9 | Destroy and leftover checks | 25 min |
@@ -127,6 +140,13 @@ the whole terminal: the admin step must never be captured.
 cd ~/code/DevSecOps-Project/zen-infra
 gh pr checks <n> && gh pr merge <n> --squash --delete-branch
 git switch main && git pull --ff-only
+```
+
+No PR to merge (the change is on `main` and its deployment was rejected at
+the gate): re-run that deployment instead, then approve it as below.
+
+```bash
+gh run rerun <run id> --repo <owner>/zen-infra
 ```
 
 If the merge call fails with an API error (for example HTTP 503), check the
@@ -146,6 +166,8 @@ CLUSTER=$(terraform output -raw eks_cluster_name)
 PGHOST=$(terraform output -raw rds_endpoint | cut -d: -f1)
 SECRET_ARN=$(terraform output -raw rds_master_user_secret_arn)
 aws eks update-kubeconfig --name "$CLUSTER"
+# Idle baseline window for L1: nothing connects to the database until step 3.
+BASE_START=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 kubectl get nodes
 aws eks list-pod-identity-associations --cluster-name "$CLUSTER" \
   | tee ~/zpp-proof/02-associations.json
@@ -167,6 +189,13 @@ source ~/zpp-proof/images.env
 ```
 
 ## 3. Create the database users
+
+Close the idle baseline window first (it must be at least 5 minutes; wait if
+step 2 was quicker):
+
+```bash
+BASE_END=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+```
 
 The admin pod runs `psql` only. The password reaches it on stdin.
 
@@ -222,7 +251,7 @@ One probe pod definition is used for every test. It has two containers: the
 first gets an IAM token with the AWS CLI, the second logs in with `psql`.
 
 ```bash
-probe() {  # probe <name> <service-account> <db-user> <mode: login|load>
+probe() {  # probe <name> <service-account> <db-user> <mode: login|load|privs>
   kubectl -n inventory delete pod "$1" --ignore-not-found --wait=true >/dev/null
   kubectl apply -f - <<EOF
 apiVersion: v1
@@ -236,6 +265,7 @@ spec:
   - {name: shared, emptyDir: {medium: Memory}}
   - {name: home, emptyDir: {}}
   - {name: ca, configMap: {name: rds-ca}}
+  - {name: scripts, configMap: {name: z1-script, optional: true}}
   initContainers:
   - name: token
     image: ${AWSCLI_IMAGE}
@@ -255,6 +285,8 @@ spec:
       CONN="host=\$PGHOST port=5432 dbname=pharmadb user=\$PGUSER sslmode=verify-full sslrootcert=/certs/global-bundle.pem"
       if [ "\$MODE" = login ]; then
         psql "\$CONN" -v ON_ERROR_STOP=1 -Atc "SELECT current_user, ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()"
+      elif [ "\$MODE" = privs ]; then
+        sh /scripts/z1.sh
       else
         pids=""
         for i in \$(seq 1 40); do
@@ -266,7 +298,7 @@ spec:
         echo "sessions ok=\$ok failed=\$fail"; cat /tmp/err* 2>/dev/null | sort | uniq -c
       fi
     securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
-    volumeMounts: [{name: shared, mountPath: /shared, readOnly: true}, {name: ca, mountPath: /certs, readOnly: true}]
+    volumeMounts: [{name: shared, mountPath: /shared, readOnly: true}, {name: ca, mountPath: /certs, readOnly: true}, {name: scripts, mountPath: /scripts, readOnly: true}]
 EOF
 }
 
@@ -306,19 +338,89 @@ Expected:
   locally), but PostgreSQL refuses the login (`PAM authentication failed` or
   `password authentication failed` for the user). The refusal is the proof.
 
-## 6. Memory headroom (L1)
+## 5b. Migration user and runtime privileges (Z1, ZPP-60)
 
-Thresholds come from a measured baseline (Sprint 4 retro action E3). Record
-the start of the baseline and wait 5 minutes with no load. Read the baseline,
-then write the pass threshold in the ticket **before** starting the load, with
-its source (the baseline minimum, and the 300 to 1,000 MiB AWS gives for IAM
-database authentication in ADR-005). The 256 MiB used for db.t4g.micro in
-ZPP-37 failed against a baseline of about 102 MiB, which led to db.t4g.small.
+The migration user owns the schema; the runtime user only gets the grants
+written in `V3__runtime_user_grants.sql`. `svc_inventory_migrate` is created
+`NOLOGIN`: nothing can log in as it, so no new password or login path exists.
+The master user is granted the role and uses `SET ROLE` to apply V1 to V3 as
+it, so every object is owned by the migration user, exactly as Flyway would
+leave it. The SQL is the backend's, saved with checksums in pre-flight.
+
+This does not prove Flyway itself running on EKS (that needs a migration Job
+with its own Pod Identity role); it proves the privilege model on RDS.
 
 ```bash
-BASE_START=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep 300
-LOAD_START=$(date -u +%Y-%m-%dT%H:%M:%SZ); LOAD_START_MS=$(($(date +%s)*1000))
-# (mem is defined below; run it now for the baseline, write the threshold in the ticket, then continue)
+(cd ~/zpp-proof/zpp70/migrations && sha256sum -c SHA256SUMS)    # all OK
+admin_sql "CREATE ROLE svc_inventory_migrate NOLOGIN;
+           GRANT svc_inventory_migrate TO pharma_admin;
+           CREATE SCHEMA inventory AUTHORIZATION svc_inventory_migrate;" \
+  | tee ~/zpp-proof/05b-migrate-role.txt
+admin_sql "SET ROLE svc_inventory_migrate; SET search_path = inventory;
+           $(cat ~/zpp-proof/zpp70/migrations/V1__create_inventory_tables.sql \
+                 ~/zpp-proof/zpp70/migrations/V2__add_item_classification.sql \
+                 ~/zpp-proof/zpp70/migrations/V3__runtime_user_grants.sql)" \
+  | tee ~/zpp-proof/05b-migrations.txt
+admin_sql "SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'inventory' ORDER BY 1;" \
+  | tee ~/zpp-proof/05b-owners.txt
+```
+
+Expected in `05b-owners.txt`: `item|svc_inventory_migrate` and
+`stock_adjustment|svc_inventory_migrate`.
+
+If the self-grant is refused: run V1 to V3 as `pharma_admin` and then
+`ALTER TABLE ... OWNER TO svc_inventory_migrate` for both tables (same end
+state, recorded as the weaker path).
+
+Now the runtime checks, over IAM, with the statements of
+`RuntimeUserPermissionTests`. The script is mounted from a config map, so it
+needs no shell escaping:
+
+```bash
+cat > ~/zpp-proof/z1.sh <<'EOF'
+export PGPASSWORD="$(cat /shared/token)"
+CONN="host=$PGHOST port=5432 dbname=pharmadb user=$PGUSER sslmode=verify-full sslrootcert=/certs/global-bundle.pem"
+run() {
+  out=$(psql "$CONN" -v VERBOSITY=verbose -v ON_ERROR_STOP=1 -Atc "$2" 2>&1); rc=$?
+  code=$(printf '%s\n' "$out" | sed -n 's/^ERROR:  \([0-9A-Z]\{5\}\):.*/\1/p' | head -1)
+  echo "$1 rc=$rc sqlstate=${code:-none}"
+}
+run Z1a "SELECT count(*) FROM inventory.item"
+run Z1b "INSERT INTO inventory.item (sku, name, item_type, unit_of_measure, quantity) VALUES ('ZPP70-1', 'Proof item', 'FINISHED_GOOD', 'UNIT', 1)"
+run Z1c "ALTER TABLE inventory.item ADD COLUMN injected integer"
+run Z1d "CREATE TABLE inventory.injected (id integer)"
+run Z1e "DELETE FROM inventory.stock_adjustment"
+run Z1f "DROP TABLE inventory.stock_adjustment"
+EOF
+kubectl -n inventory create configmap z1-script --from-file=z1.sh=$HOME/zpp-proof/z1.sh
+probe z1-privs inventory svc_inventory privs
+kubectl -n inventory wait --for=jsonpath='{.status.phase}'=Succeeded pod/z1-privs --timeout=180s
+kubectl -n inventory logs z1-privs -c psql | tee ~/zpp-proof/05b-z1.txt
+```
+
+`probe` runs `sh /scripts/z1.sh` in mode `privs` (the `z1-script` config map
+is mounted at `/scripts`; it is optional, so the other modes work without it).
+Expected in `05b-z1.txt`: `Z1a rc=0`, `Z1b rc=0`,
+and `rc=1 sqlstate=42501` for Z1c to Z1f.
+
+## 6. Memory headroom (L1)
+
+Thresholds come from a measured baseline (Sprint 4 retro action E3). The
+idle window ran from `BASE_START` (step 2) to `BASE_END` (step 3). Read its
+minimum, compute the threshold with the rule fixed in ZPP-70 before the
+session, **max(300 MiB, 50% of the baseline minimum)**, and write both in the
+ticket before starting the load. Sources: 300 MiB is the lower end of the 300
+to 1,000 MiB AWS gives for IAM database authentication (ADR-005); 50% keeps
+half of the measured headroom at the tested peak (a judgment, not an AWS
+rule). The 256 MiB used for db.t4g.micro in ZPP-37 failed against a baseline
+of about 102 MiB, which led to db.t4g.small.
+
+```bash
+mem "$BASE_START" "$BASE_END" | tee ~/zpp-proof/06-mem-baseline.txt
+BASE_MIN=$(sort -k2 -n ~/zpp-proof/06-mem-baseline.txt | head -1 | awk '{print int($2)}')
+THRESH=$(( BASE_MIN / 2 > 314572800 ? BASE_MIN / 2 : 314572800 ))
+echo "baseline min $((BASE_MIN / 1048576)) MiB, threshold $((THRESH / 1048576)) MiB"   # write both in the ticket
+LOAD_START$(date -u +%Y-%m-%dT%H:%M:%SZ); LOAD_START_MS=$(($(date +%s)*1000))
 probe l1-load inventory svc_inventory load
 sleep 120
 admin_sql "SELECT count(*) FROM pg_stat_activity WHERE usename = 'svc_inventory';" \
@@ -328,14 +430,14 @@ LOAD_END=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 kubectl -n inventory logs l1-load -c psql | tee ~/zpp-proof/06-load-result.txt   # expect ok=40 failed=0
 ```
 
-Read the metrics (standard RDS metrics, 60-second points):
+Read the metrics (standard RDS metrics, 60-second points; define `mem`
+before the baseline read above):
 
 ```bash
 DB_ID=zen-pharma-dev-postgres
 mem() { aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name FreeableMemory \
   --dimensions Name=DBInstanceIdentifier,Value=$DB_ID --start-time "$1" --end-time "$2" \
   --period 60 --statistics Minimum --query 'sort_by(Datapoints,&Timestamp)[].[Timestamp,Minimum]' --output text; }
-mem "$BASE_START" "$LOAD_START" | tee ~/zpp-proof/06-mem-baseline.txt
 mem "$LOAD_START" "$LOAD_END"   | tee ~/zpp-proof/06-mem-load.txt
 sort -k2 -n ~/zpp-proof/06-mem-load.txt | head -1    # minimum during the hold
 
@@ -345,8 +447,10 @@ aws logs filter-log-events --log-group-name "/aws/rds/instance/$DB_ID/postgresql
 ```
 
 Pass: `06-active-sessions.txt` shows 40; `06-load-result.txt` shows `ok=40 failed=0`;
-the minimum in `06-mem-load.txt` is at or above the threshold written in the
-ticket before the load; `06-failed-logins.txt` has no line for `svc_inventory`.
+the minimum in `06-mem-load.txt` is at or above `THRESH` (written in the
+ticket before the load); `06-failed-logins.txt` has no line for `svc_inventory`.
+If L1 passes, the total connection pool across services is limited to 40 (the
+tested number) until a larger load is tested.
 
 Record the baseline minimum next to the load minimum. The difference is the
 cost of 40 sessions. It does not isolate IAM authentication's own overhead,
@@ -396,8 +500,8 @@ All lists must be empty (secrets scheduled for deletion count as gone).
 
 ## After the session
 
-- ZPP-37 evidence comment: the table of P1 to C1 with pass or fail and the masked
-  files.
+- Evidence comment on the session's ticket: the table of P1 to C1 (and Z1) with
+  pass or fail and the masked files.
 - Post-merge verification comment on zen-infra PR #24 (Definition of Done).
 - Update ADR-005 verification section (memory headroom result), the Build
   Guide, the Story Bank and the project-lotus status line.
@@ -415,6 +519,8 @@ All lists must be empty (secrets scheduled for deletion count as gone).
 | `gh pr merge`: head branch is not up to date | Branch protection requires the latest `main` in the PR | `gh pr update-branch <n> --rebase`, wait for checks, re-read the plan, then merge (pre-flight step 8) |
 | HTTP 503 from api.github.com on merge | GitHub-side error; the merge may or may not have happened | `gh pr view <n> --json state`; retry only if `OPEN`; check githubstatus.com |
 | kubectl behaves oddly or warns about versions | Client more than one minor version from the cluster | Pre-flight step 7: install the matching minor with its checksum |
+| `GRANT svc_inventory_migrate TO pharma_admin` refused | The master user may not grant itself a role it created on this engine version | Use the fallback in step 5b (DDL as `pharma_admin`, then `ALTER TABLE ... OWNER TO`), record it |
+| Z1c to Z1f show `rc=0` | Grants wider than V3, or objects owned by `svc_inventory` | Stop: this is a ZPP-60 failure; check `05b-owners.txt` and `\dp inventory.*` as the admin |
 | A rejected deployment shows the apply jobs as `failure` | GitHub reports a job rejected at an environment gate as failed | Confirm with `gh api repos/<owner>/<repo>/actions/runs/<id>/approvals` (`rejected`) and that no steps ran |
 
 ## References
