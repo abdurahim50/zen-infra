@@ -63,7 +63,7 @@ Chosen: **A**. Dev is destroyed after each session, so a standby adds cost witho
 | **C. db.t4g.small** (chosen 2026-11-24) | 2 / 2 GiB, Graviton (Arm) | $0.032 |
 | D. db.t4g.medium | 2 / 4 GiB, Graviton (Arm) | about $0.065 |
 
-**Amendment (2026-11-24): C.** In ZPP-37, 40 concurrent IAM-authenticated sessions for 10 minutes all succeeded with no failed logins, but minimum FreeableMemory was about 101 MiB during the load and about 102 MiB at rest. That is below the threshold set before the test (256 MiB) and below the 300 to 1,000 MiB AWS gives for IAM database authentication (decision 2). The load itself changed memory by about 1 MiB, so the limit is the instance size, not the pool. Six services will store data and Spring Boot's default pool is 10 connections each, so the expected pool is larger than the one tested. C doubles memory; at the apply, test and destroy rhythm it costs well under $1 a month more than A. D is more than dev needs; prod sizing is decided separately with load data. The class is set explicitly in `envs/dev/main.tf`; the module default stays a variable. Next AWS session: measure FreeableMemory at rest on C first, then set the headroom threshold and the per-service pool limit from that measurement (the source of each number is written in the ticket).
+**Amendment (2026-11-24): C.** In ZPP-37, 40 concurrent IAM-authenticated sessions for 10 minutes all succeeded with no failed logins, but minimum FreeableMemory was about 101 MiB during the load and about 102 MiB at rest. That is below the threshold set before the test (256 MiB) and below the 300 to 1,000 MiB AWS gives for IAM database authentication (decision 2). The load itself changed memory by about 1 MiB, so the limit is the instance size, not the pool. Six services will store data and Spring Boot's default pool is 10 connections each, so the expected pool is larger than the one tested. C doubles memory; at the apply, test and destroy rhythm it costs well under $1 a month more than A. D is more than dev needs; prod sizing is decided separately with load data. The class is set explicitly in `envs/dev/main.tf`; the module default stays a variable. Next AWS session: measure FreeableMemory at rest on C first, then set the headroom threshold and the per-service pool limit from that measurement (the source of each number is written in the ticket). Result (ZPP-70, 2026-11-30): baseline at rest 643 MiB free; threshold 321 MiB set before the load as max(300 MiB, 50% of baseline); 40 IAM-authenticated sessions for 10 minutes all succeeded with a minimum of 495 MiB free (about 3.7 MiB per session). C has the headroom for the tested pool of 40.
 
 Original choice (2026-11-08): **A**. The operator confirmed on 2026-11-08 that us-east-1 offers PostgreSQL 18.6 on db.t4g.micro (`aws rds describe-orderable-db-instance-options --engine postgres --engine-version 18.6 --db-instance-class db.t4g.micro --region us-east-1`), and the dev apply created the instance with that combination. The pinned values are in `envs/dev/main.tf` (`engine_version`) and `modules/rds/variables.tf` (`instance_class` default). Burstable is fine for dev test sessions; prod sizing is decided with load data. `instance_class` is a module variable. Open risk: memory headroom once IAM authentication is in use (decision 2).
 
@@ -117,7 +117,7 @@ RDS adds about 15 minutes to an apply and about $0.50 a week at the current test
 
 - No database password exists in the repository, variables, plan output or state; verified by searching the whole state.
 - Applications need IAM-auth-capable clients and a database user per service; that work lands with Pod Identity.
-- db.t4g.micro proved too small for IAM authentication headroom (ZPP-37); dev now uses db.t4g.small. The sum of all services' maximum pool sizes must be checked against the measured headroom whenever a service is added.
+- db.t4g.micro proved too small for IAM authentication headroom (ZPP-37); dev now uses db.t4g.small, which passed with 40 sessions (ZPP-70). The sum of all services' maximum pool sizes (plus admin and migration connections) stays at or below 40, the tested number; going higher needs a new load test.
 - Reading the master password for administration needs `secretsmanager:GetSecretValue` and `kms:Decrypt` on our key; it is read into a shell variable, never printed.
 - Minor versions fall behind until someone raises a pull request; reviewed at each sprint review. RDS may still force a minor upgrade (critical security fix or end of support), and the code is then updated to match.
 - Dev data does not survive a destroy; there is no data worth keeping in dev.
@@ -138,17 +138,24 @@ The following ZPP-37 checks ran on 2026-11-24; results are in the [post-merge ve
 - A pod with another service account gets no AWS credentials; the inventory role is refused as the master user and as another IAM-enabled user.
 - Memory headroom on db.t4g.micro failed the pre-set threshold (about 101 MiB minimum against 256 MiB); this led to the decision 4 amendment.
 
+The following ZPP-70 checks ran on 2026-11-30 on db.t4g.small; results are in the [session evidence comment on zen-infra PR #29](https://github.com/abdurahim50/zen-infra/pull/29#issuecomment-7289718892):
+
+- The ZPP-37 login checks again: Pod Identity role, `svc_inventory` over `verify-full` TLS, no credentials for another service account, refusal as the master user and as another IAM-enabled user.
+- Migration user (ZPP-60): `svc_inventory_migrate` (no login) owns both inventory tables; as `svc_inventory` over IAM, SELECT and INSERT work, and ALTER TABLE, CREATE TABLE, DELETE on the append-only table and DROP TABLE are refused with SQLSTATE 42501.
+- Memory headroom: idle baseline 643 MiB, threshold 321 MiB recorded before the load, 40 sessions held 10 minutes with a minimum of 495 MiB free and no failed logins. Pool limit set to 40.
+
 Pending:
 
-- Memory headroom on db.t4g.small: baseline at rest measured first, then the threshold and pool limit set from it (ZPP-63).
 - ZPP-10: a restore test (restore time recorded, known row checked on the restored instance).
+- ZPP-73: Flyway running on EKS as a migration Job with IAM database login (the privilege model above was applied from an admin session).
 
 ## Control mapping (mapped, not certified)
 
 | Decision | NIST SP 800-53 | DoD CIO Cloud Security Playbook |
 |---|---|---|
 | RDS-managed password, no secret in state | IA-5, SC-28 | Play 14 (secrets management) |
-| IAM database authentication via Pod Identity (**planned** for verification in ZPP-37) | IA-2, AC-6 | Play 7 (identity and access management) |
+| IAM database authentication via Pod Identity (verified in ZPP-37 and ZPP-70) | IA-2, AC-6 | Play 7 (identity and access management) |
+| Separate migration and runtime database users; runtime refused schema changes (verified in ZPP-70) | AC-6, CM-5 | Play 7 (identity and access management) |
 | Database subnets, cluster SG only, no egress | SC-7, AC-4 | Play 16 (network segmentation) |
 | Customer managed KMS key for storage and secret | SC-28, SC-12 | Play 13 (encrypt data at rest), Play 14 (key management) |
 | TLS required | SC-8 | Play 13 (encrypt data in transit) |
