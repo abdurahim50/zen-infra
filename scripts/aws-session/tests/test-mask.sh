@@ -23,6 +23,7 @@ cases=(
   "zen-pharma-dev-postgres.abcdefghijkl.us-east-1.rds.amazonaws.com|host=zen-pharma-dev-postgres.abcdefghijkl.us-east-1.rds.amazonaws.com port=5432|<RDS_HOST>"
   "0123456789ABCDEF.gr7.us-east-1.eks.amazonaws.com|endpoint https://0123456789ABCDEF.gr7.us-east-1.eks.amazonaws.com|<EKS_HOST>"
   "someone@example.com|owner someone@example.com|<EMAIL>"
+  "0123456789abcdef|identity role: AWSReservedSSO_AdministratorAccess_0123456789abcdef|AWSReservedSSO_AdministratorAccess_<SUFFIX>"
 )
 # text that must come through unchanged
 clean=(

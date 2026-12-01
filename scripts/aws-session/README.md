@@ -19,6 +19,7 @@ The repository is public, so no script prints, logs to screen or commits:
 - an IP address (public or private), including the IP allowed to reach the EKS endpoint
 - an RDS or EKS host name
 - an email address
+- the IAM Identity Center role suffix (`AWSReservedSSO_<permission set>_<16 hex>`); the permission set name is shown
 
 Two layers enforce this:
 

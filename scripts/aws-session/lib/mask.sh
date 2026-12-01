@@ -8,10 +8,13 @@
 # tests/test-mask.sh proves each pattern is removed and that the test fails
 # against a mask that does nothing.
 
-# mask: stdin -> stdout. Order matters: hosts and emails before the bare
-# number and IP rules, so a host is replaced as one token.
+# mask: stdin -> stdout. Order matters: the SSO role suffix, hosts and emails
+# before the bare number and IP rules, so each is replaced as one token.
+# The SSO role suffix (AWSReservedSSO_<permission set>_<16 hex>) identifies
+# the account's IAM Identity Center setup; the permission set name is kept.
 mask() {
   sed -E \
+    -e 's/(AWSReservedSSO_[A-Za-z0-9+=,.@-]+)_[0-9a-f]{16}/\1_<SUFFIX>/g' \
     -e 's/[A-Za-z0-9.-]*\.rds\.amazonaws\.com/<RDS_HOST>/g' \
     -e 's/[A-Za-z0-9.-]*\.eks\.amazonaws\.com/<EKS_HOST>/g' \
     -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<EMAIL>/g' \
