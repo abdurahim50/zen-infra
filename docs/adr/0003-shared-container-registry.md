@@ -39,6 +39,26 @@ When production moves to its own account, the repositories move to an artifacts 
 - The `shared` stack uses the `dev` GitHub environment as its approval gate until qa and prod get their own gates (ZPP-8).
 - Cost: about $1 per month for the KMS key, plus image storage.
 
+## Amendment (2026-12-01): image signing and SBOM attestation (ZPP-76)
+
+**Decision.** On `main` only, CI publishes the exact image that passed the Trivy gate, tagged with the full commit SHA, then signs it and attests its CycloneDX SBOM with **Cosign keyless** (GitHub OIDC identity, public Sigstore Fulcio and Rekor). Signing, attestation and deployment use the registry digest, never a tag.
+
+- **Storage:** Cosign 3.1.4 (pinned, minimum 3.1.3) writes Sigstore bundles as **OCI 1.1 referrers** of the image. ECR serves the referrers API natively, so no `sha256-<digest>` fallback tag is written, which would conflict with `IMMUTABLE` tags. The publish step fails if such a tag ever appears.
+- **Lifecycle:** referrers of an image that still exists are protected from lifecycle deletion, and are cleaned up within 24 hours after their subject image is deleted. Published images are tagged, so the untagged-expiry rule above never removes them or their signatures. Because the AWS documentation does not name untagged-expiry rules explicitly, retention is proven by a check more than 7 days after the first publish (ZPP-76 T18).
+- **Identity checked on every verify:** certificate identity `https://github.com/abdurahim50/<repo>/.github/workflows/<workflow>.yml@refs/heads/main`, issuer `https://token.actions.githubusercontent.com`. Admission control (ZPP-41) must use Kyverno `type: SigstoreBundle`; the default `type: Cosign` reads only legacy `.sig` tags.
+- **Permissions:** no change. The CI push role's `ecr:BatchGetImage` covers `ListImageReferrers`, and it has no delete permission. Only the `publish` job on `main` receives an OIDC token.
+- **Re-runs:** idempotent. An existing tag must hold the scanned image ID. Missing signatures or attestations are completed; existing ones must verify for the expected identity, or the run fails.
+
+**Accepted risks:**
+
+1. **Public transparency log.** Each signature and attestation is recorded in the public Rekor log: repository name, workflow path, `refs/heads/main`, commit SHA, image digest and signing time. Depending on the Rekor entry type, the attestation content (the SBOM: package names and versions) may be public too; the proof run checks what the Rekor entry holds, and the SBOM is treated as public either way. Accepted because the repository names are already public, the platform is a simulation with fake data only, and no credential or confidential configuration is in the image, SBOM or workflow. Revisit at go-live (private Sigstore, or a KMS key with no public log).
+2. **Shared push permission.** The push role may push to every `zen-pharma/*` repository from either app repository. Per-service roles would isolate this further, as a follow-up.
+3. **Sigstore availability.** If Fulcio or Rekor is unavailable, the publish fails closed; a re-run completes it.
+
+**Not claimed:** the SBOM attestation is not SLSA build provenance.
+
+**Controls (mapped, not certified):** NIST SP 800-53 SI-7 (software, firmware and information integrity) and CM-14 (signed components); NIST SSDF PS.2 (provide a mechanism for verifying software release integrity).
+
 ## Sources
 
 Checked **2026-11-03**:
@@ -47,3 +67,12 @@ Checked **2026-11-03**:
 - [Amazon ECR: Lifecycle policies](https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html)
 - [Amazon ECR: Encryption at rest](https://docs.aws.amazon.com/AmazonECR/latest/userguide/encryption-at-rest.html)
 - [Amazon ECR: Image scanning](https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-scanning.html)
+
+Checked **2026-12-01** (amendment):
+
+- [Amazon ECR: Sign images](https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-signing.html)
+- [AWS Open Source blog: OCI Image and Distribution 1.1 support in Amazon ECR](https://aws.amazon.com/blogs/opensource/diving-into-oci-image-and-distribution-1-1-support-in-amazon-ecr/)
+- [Service Authorization Reference: Amazon ECR actions](https://docs.aws.amazon.com/service-authorization/latest/reference/list_ecr.html)
+- [Cosign releases](https://github.com/sigstore/cosign/releases)
+- [Cosign v3.0.1 release notes](https://github.com/sigstore/cosign/releases/tag/v3.0.1)
+- [Kyverno 1.13 release announcement (SigstoreBundle)](https://kyverno.io/blog/2024/10/30/announcing-kyverno-release-1.13/)
