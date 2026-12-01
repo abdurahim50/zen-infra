@@ -34,8 +34,14 @@ two reasons (no `rds_iam` role and no IAM permission).
 - Fake data only. No customer data, no real email addresses.
 - The master password is read into a shell variable and passed on stdin. It is
   never printed, never put in a pod spec, environment variable, argument or file.
-- Evidence files are saved with `tee` and masked before they leave the laptop:
-  `sed -E 's/[0-9]{12}/<ACCOUNT_ID>/g'`.
+- Nothing on screen may show an account ID, IP address, RDS or EKS host, or
+  email (ZPP-74). The scripted version of this runbook,
+  `scripts/aws-session/zpp-70/`, masks every display and is the way to run it.
+  If you run a command below by hand, replace `| tee <file>` with
+  `> <file>; show <file>` after `source scripts/aws-session/lib/mask.sh`, because
+  `tee` prints raw values (the caller ARN contains the account ID).
+- Evidence files keep raw values on the laptop only; `S7` writes masked copies,
+  and only those are shared.
 - **Stop rule:** if a step fails and is not understood within 15 minutes, or the
   session passes 2 h 30 min, save what you have, go to step 9 (destroy) and open
   a ticket. Never leave the stack running to debug later.
