@@ -29,6 +29,7 @@ for t in "n2-master pharma_admin N2" "n3-other-user svc_other N3"; do
   grep -qE '(PAM|password) authentication failed' "$EV/05-$1.txt" || { show "$EV/05-$1.txt"; stop "$3: refused for another reason"; }
   pass "$3 inventory role cannot log in as $2"
 done
+cat "$EV/04-positive.txt"
 save S4_DONE "$(now)"
 echo "Next: bash S5-zpp60.sh"
 elapsed
