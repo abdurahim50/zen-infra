@@ -27,10 +27,10 @@ if [ "$rc" -eq 1 ] && [ "$n" -eq 3 ]; then ok "fixture flagged ($n)"; else bad "
 step "no identifiers in the scripts (tests excluded: they hold fake values on purpose)"
 if bash "$here/check-identifiers.sh" "$root/lib" "$root/zpp-70" "$root/README.md"; then ok "identifiers clean"; else bad "identifiers"; fi
 
-step "identifier check fails on its fixture (exactly 4 findings)"
+step "identifier check fails on its fixture (exactly 5 findings)"
 out=$(bash "$here/check-identifiers.sh" "$here/fixtures/identifiers.txt"); rc=$?
-n=$(printf '%s\n' "$out" | grep -cE ':(account-id|ipv4|rds-host|email)$')
-if [ "$rc" -eq 1 ] && [ "$n" -eq 4 ]; then ok "fixture flagged ($n)"; else bad "fixture: rc=$rc findings=$n (want rc=1, 4)"; fi
+n=$(printf '%s\n' "$out" | grep -cE ':(account-id|ipv4|rds-host|email|sso-role)$')
+if [ "$rc" -eq 1 ] && [ "$n" -eq 5 ]; then ok "fixture flagged ($n)"; else bad "fixture: rc=$rc findings=$n (want rc=1, 5)"; fi
 
 step "checks refuse to run with nothing to check"
 bash "$here/check-raw-output.sh" "$here/does-not-exist" > /dev/null 2>&1; rc=$?

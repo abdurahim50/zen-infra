@@ -1,6 +1,7 @@
-Fixture for run-tests.sh: check-identifiers.sh MUST flag exactly 4 lines here (fake values only).
+Fixture for run-tests.sh: check-identifiers.sh MUST flag exactly 5 lines here (fake values only).
 account 123456789012
 allowed 203.0.113.7/32
 host zen-pharma-dev-postgres.abcdefghijkl.us-east-1.rds.amazonaws.com
 owner someone@example.com
+role AWSReservedSSO_AdministratorAccess_0123456789abcdef
 version 0.70.0 and 674234368 bytes are not identifiers
