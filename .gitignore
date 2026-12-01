@@ -29,3 +29,11 @@ backend.hcl
 
 # Lock files belong to root stacks only, not reusable modules
 modules/**/.terraform.lock.hcl
+
+# AWS session data stays outside the repository (ZPP-74). These patterns are a
+# guard in case a session directory is ever pointed inside the checkout.
+evidence/
+masked/
+local.env
+state.env
+session-ip.hash

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Runs every check for scripts/aws-session (ZPP-74). Used locally and by the
+# session-scripts workflow. Each check is also proven to fail on a fixture.
+# Exit: 0 all passed, 1 a check failed.
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$here/.." && pwd)"
+fails=0
+step() { echo; echo "### $*"; }
+ok()   { echo "PASS  $*"; }
+bad()  { echo "FAIL  $*"; fails=$((fails + 1)); }
+
+step "mask negative test"
+if bash "$here/test-mask.sh"; then ok "test-mask"; else bad "test-mask"; fi
+
+step "stage wrapper negative test"
+if bash "$here/test-wrapper.sh"; then ok "test-wrapper"; else bad "test-wrapper"; fi
+
+step "no unmasked output in the session scripts"
+if bash "$here/check-raw-output.sh" "$root/lib" "$root/zpp-70"; then ok "raw-output clean"; else bad "raw-output"; fi
+
+step "raw-output check fails on its fixture (exactly 3 findings)"
+out=$(bash "$here/check-raw-output.sh" "$here/fixtures/raw-output.sh"); rc=$?
+n=$(printf '%s\n' "$out" | grep -c 'output shown without mask')
+if [ "$rc" -eq 1 ] && [ "$n" -eq 3 ]; then ok "fixture flagged ($n)"; else bad "fixture: rc=$rc findings=$n (want rc=1, 3)"; fi
+
+step "no identifiers in the scripts (tests excluded: they hold fake values on purpose)"
+if bash "$here/check-identifiers.sh" "$root/lib" "$root/zpp-70" "$root/README.md"; then ok "identifiers clean"; else bad "identifiers"; fi
+
+step "identifier check fails on its fixture (exactly 4 findings)"
+out=$(bash "$here/check-identifiers.sh" "$here/fixtures/identifiers.txt"); rc=$?
+n=$(printf '%s\n' "$out" | grep -cE ':(account-id|ipv4|rds-host|email)$')
+if [ "$rc" -eq 1 ] && [ "$n" -eq 4 ]; then ok "fixture flagged ($n)"; else bad "fixture: rc=$rc findings=$n (want rc=1, 4)"; fi
+
+step "checks refuse to run with nothing to check"
+bash "$here/check-raw-output.sh" "$here/does-not-exist" > /dev/null 2>&1; rc=$?
+if [ "$rc" -eq 2 ]; then ok "raw-output exits 2 on a missing path"; else bad "raw-output on a missing path exited $rc (want 2)"; fi
+bash "$here/check-identifiers.sh" "$here/does-not-exist" > /dev/null 2>&1; rc=$?
+if [ "$rc" -eq 2 ]; then ok "identifiers exits 2 on a missing path"; else bad "identifiers on a missing path exited $rc (want 2)"; fi
+
+echo
+[ "$fails" -eq 0 ] && { echo "run-tests: all passed"; exit 0; }
+echo "run-tests: $fails check(s) failed"
+exit 1

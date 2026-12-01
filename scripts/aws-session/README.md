@@ -1,0 +1,53 @@
+# AWS session scripts
+
+Scripts for the short, paid AWS test sessions: deploy dev, prove a set of
+controls, collect evidence, destroy, and check that nothing is left. Each
+session follows a runbook in `docs/runbooks/`.
+
+| Folder | What it holds |
+|---|---|
+| `lib/mask.sh` | `mask`, `show` and `say`: the only way a script shows output |
+| `lib/identity.sh` | `check_identity` and `check_network`: yes/no answers, never the value |
+| `zpp-70/` | The ZPP-70 session (Nov 30, 2026), runbook `docs/runbooks/pod-identity-db-login-proof.md` |
+| `tests/` | `run-tests.sh` and the checks it runs (`test-mask.sh`, `test-wrapper.sh`, `check-raw-output.sh`, `check-identifiers.sh`); the `session-scripts` workflow runs it on every pull request |
+
+## What a session never prints
+
+The repository is public, so no script prints, logs to screen or commits:
+
+- an AWS account ID, or an ARN that contains one
+- an IP address (public or private), including the IP allowed to reach the EKS endpoint
+- an RDS or EKS host name
+- an email address
+
+Two layers enforce this:
+
+1. Every display goes through `show`, `say` or `| mask`. `tests/check-raw-output.sh` fails a pull request that adds a raw `cat`, `tail`, `head` or `kubectl logs`.
+2. `lib.sh` runs each stage with stdout and stderr through `mask`, which also catches unexpected error messages (an AWS CLI error can quote the caller ARN).
+
+`tests/test-mask.sh` proves each pattern is masked and fails against a mask that does nothing; `tests/test-wrapper.sh` proves the second layer masks stdout and stderr and keeps the exit code.
+
+## Local files (outside the repository)
+
+Session data lives in `$ZPP_SESSION_DIR` (default `~/zpp-proof/zpp70`), never in the repository:
+
+| File | Purpose |
+|---|---|
+| `local.env` | `EXPECTED_ACCOUNT_ID=...` for `check_identity`. Create it yourself, `chmod 600` |
+| `state.env` | Values saved between stages |
+| `session-ip.hash` | First 12 hex characters of the SHA-256 of the public IP at S1, to detect a network change |
+| `evidence/` | Raw evidence. `S7` writes masked copies to `masked/`; only those are shared |
+
+## Running a session
+
+1. Read the runbook first, and run from the network you will stay on.
+2. `bash zpp-70/S0-preflight.sh`: identity, network, tools, nothing paid running.
+3. Run the stages in order. Each one stops on the first unexpected result and prints the stop rule: not understood in 15 minutes, or past 2 h 30, then run `S8-destroy.sh`.
+4. End with `S8-destroy.sh`, which must report every leftover check as PASS.
+
+## Checks
+
+```bash
+bash scripts/aws-session/tests/run-tests.sh
+shellcheck -x scripts/aws-session/lib/*.sh scripts/aws-session/zpp-70/*.sh scripts/aws-session/tests/*.sh
+```

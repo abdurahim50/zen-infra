@@ -1,0 +1,62 @@
+# -----------------------------------------------------------------------------
+# Session script checks on every pull request to main (ZPP-74, Sprint 5 retro F1/F2).
+#
+# The AWS session scripts must never print an account ID, IP address, host or
+# email. This job runs ShellCheck and scripts/aws-session/tests/run-tests.sh:
+# the mask and wrapper negative tests, the raw-output check and the identifier
+# scan, each proven to fail on a fixture.
+#
+# No path filter: the job always runs (about 30 seconds), so it can be a
+# required check without a pending-forever status. No cloud credentials.
+# Actions are pinned to full commit SHAs; ShellCheck is a pinned release
+# verified by SHA-256, the same way Trivy is installed in terraform-checks.
+# -----------------------------------------------------------------------------
+name: session-scripts
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: session-scripts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  session-scripts:
+    name: session-scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install ShellCheck (pinned and verified)
+        env:
+          SHELLCHECK_VERSION: v0.11.0
+          SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+        run: |
+          set -euo pipefail
+          TARBALL="shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          curl -sSfL -o "${RUNNER_TEMP}/${TARBALL}" \
+            "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/${TARBALL}"
+          echo "${SHELLCHECK_SHA256}  ${RUNNER_TEMP}/${TARBALL}" | sha256sum -c -
+          tar -xJf "${RUNNER_TEMP}/${TARBALL}" -C "${RUNNER_TEMP}"
+          echo "${RUNNER_TEMP}/shellcheck-${SHELLCHECK_VERSION}" >> "$GITHUB_PATH"
+          "${RUNNER_TEMP}/shellcheck-${SHELLCHECK_VERSION}/shellcheck" --version
+
+      - name: ShellCheck
+        working-directory: scripts/aws-session
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(lib/*.sh zpp-70/*.sh tests/*.sh)
+          [ "${#files[@]}" -ge 10 ] || { echo "expected at least 10 scripts, found ${#files[@]}"; exit 1; }
+          shellcheck -x "${files[@]}"
+          echo "shellcheck: ${#files[@]} files clean"
+
+      - name: Masking tests and checks
+        run: bash scripts/aws-session/tests/run-tests.sh
