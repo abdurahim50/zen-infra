@@ -45,3 +45,8 @@ output "inventory_pod_role_name" {
   description = "Pod Identity role for the inventory service"
   value       = module.pod_identity_inventory.role_name
 }
+
+output "inventory_migrate_pod_role_name" {
+  description = "Pod Identity role for the inventory migration Job"
+  value       = module.pod_identity_inventory_migrate.role_name
+}

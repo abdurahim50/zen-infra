@@ -149,6 +149,17 @@ Pending:
 - ZPP-10: a restore test (restore time recorded, known row checked on the restored instance).
 - ZPP-73: Flyway running on EKS as a migration Job with IAM database login (the privilege model above was applied from an admin session).
 
+## Amendment (2026-12-02): migration user logs in through IAM (ZPP-73)
+
+**Decision.** `svc_inventory_migrate` gets `LOGIN` and the `rds_iam` role, with no password, so Flyway can run on EKS as a Kubernetes Job instead of from an admin session. It is reachable only through IAM database authentication from the `inventory/inventory-migrate` service account, which has its own Pod Identity role allowed `rds-db:connect` as that user only. The runtime role stays limited to `svc_inventory`.
+
+- **Why:** in ZPP-70 the migrations were applied from an admin session with `SET ROLE`. Running them in the cluster as the schema owner takes the master user out of routine deployments.
+- **Login path:** AWS Advanced JDBC Wrapper with `wrapperPlugins=iam` (a fresh token for each new connection), `sslmode=verify-full`, pool maximum 2, counted in the 40-connection budget.
+- **Separation kept:** Pod Identity session tags give the runtime service account no credentials for the migration role, and `svc_inventory` stays refused schema changes (SQLSTATE 42501).
+- **Accepted risk:** the schema owner can now log in. Mitigated by IAM-only login (no password exists), a service account used only by the migration Job, and a Job that exits after migrating. Revisit with GitOps (Sprint 7): run the Job only for deployments that carry new migrations.
+
+Verification (pending, ZPP-73 session): the Job creates the schema history and tables owned by `svc_inventory_migrate`; the runtime pod is refused DDL; the runtime service account cannot log in as `svc_inventory_migrate`.
+
 ## Control mapping (mapped, not certified)
 
 | Decision | NIST SP 800-53 | DoD CIO Cloud Security Playbook |
