@@ -46,12 +46,16 @@ When production moves to its own account, the repositories move to an artifacts 
 - **Storage:** Cosign 3.1.4 (pinned, minimum 3.1.3) writes Sigstore bundles as **OCI 1.1 referrers** of the image. ECR serves the referrers API natively, so no `sha256-<digest>` fallback tag is written, which would conflict with `IMMUTABLE` tags. The publish step fails if such a tag ever appears.
 - **Lifecycle:** referrers of an image that still exists are protected from lifecycle deletion, and are cleaned up within 24 hours after their subject image is deleted. Published images are tagged, so the untagged-expiry rule above never removes them or their signatures. Because the AWS documentation does not name untagged-expiry rules explicitly, retention is proven by a check more than 7 days after the first publish (ZPP-76 T18).
 - **Identity checked on every verify:** certificate identity `https://github.com/abdurahim50/<repo>/.github/workflows/<workflow>.yml@refs/heads/main`, issuer `https://token.actions.githubusercontent.com`. Admission control (ZPP-41) must use Kyverno `type: SigstoreBundle`; the default `type: Cosign` reads only legacy `.sig` tags.
-- **Permissions:** no change. The CI push role's `ecr:BatchGetImage` covers `ListImageReferrers`, and it has no delete permission. Only the `publish` job on `main` receives an OIDC token.
+- **Permissions:** no change. The CI push role's `ecr:BatchGetImage` covers `ListImageReferrers`, and it has no delete permission. Only the `publish` job on `main` receives an OIDC token. The first publish failed closed on `ecr:DescribeRepositories`, which the role does not grant, before anything was pushed; the call was removed instead of widening the role (the repository URI is built from the caller's account and region). Each app repository keeps a copy of the role's allowed actions (`security/publish/iam-actions.txt`), and CI fails if publish code calls an AWS API that needs any other action.
 - **Re-runs:** idempotent. An existing tag must hold the scanned image ID. Missing signatures or attestations are completed; existing ones must verify for the expected identity, or the run fails.
 
 **Accepted risks:**
 
-1. **Public transparency log.** Each signature and attestation is recorded in the public Rekor log: repository name, workflow path, `refs/heads/main`, commit SHA, image digest and signing time. Depending on the Rekor entry type, the attestation content (the SBOM: package names and versions) may be public too; the proof run checks what the Rekor entry holds, and the SBOM is treated as public either way. Accepted because the repository names are already public, the platform is a simulation with fake data only, and no credential or confidential configuration is in the image, SBOM or workflow. Revisit at go-live (private Sigstore, or a KMS key with no public log).
+1. **Public transparency log.** Each signature and attestation is a `dsse` entry in the public Rekor log. Checked on the first publish (2026-12-02, all six entries; ZPP-76 T20):
+   - The public entry holds only the envelope and payload hashes, the signature, and the short-lived Fulcio certificate. No Rekor attestation storage is attached, so the SBOM and the image content are **not** public; they stay in private ECR.
+   - The certificate **is** public, and it discloses the app repository URL, workflow path, `refs/heads/main`, trigger event, commit SHA and signing time. The app repositories are private, so these names and commit SHAs become public.
+   - Accepted (2026-12-02) because the disclosed metadata contains no code, secret, SBOM or AWS identifier, and the platform is a simulation with fake data only.
+   - Revisit if a repository, workflow or branch name could reveal sensitive information, or at go-live (private Sigstore, or a KMS key with no public log).
 2. **Shared push permission.** The push role may push to every `zen-pharma/*` repository from either app repository. Per-service roles would isolate this further, as a follow-up.
 3. **Sigstore availability.** If Fulcio or Rekor is unavailable, the publish fails closed; a re-run completes it.
 
@@ -76,3 +80,5 @@ Checked **2026-12-01** (amendment):
 - [Cosign releases](https://github.com/sigstore/cosign/releases)
 - [Cosign v3.0.1 release notes](https://github.com/sigstore/cosign/releases/tag/v3.0.1)
 - [Kyverno 1.13 release announcement (SigstoreBundle)](https://kyverno.io/blog/2024/10/30/announcing-kyverno-release-1.13/)
+- [Sigstore Fulcio: certificate extension OIDs](https://github.com/sigstore/fulcio/blob/main/docs/oid-info.md) (checked 2026-12-02)
+- [Sigstore Rekor: DSSE entry type](https://github.com/sigstore/rekor/blob/main/pkg/types/dsse/README.md) (checked 2026-12-02)
