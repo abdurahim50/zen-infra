@@ -94,3 +94,22 @@ module "pod_identity_inventory" {
 
   permissions_boundary_arn = local.permissions_boundary_arn
 }
+
+# Pod Identity for the inventory migration Job (ZPP-73): pods using the
+# inventory/inventory-migrate service account get a role that can only log in
+# as svc_inventory_migrate, the schema owner. A separate service account keeps
+# the runtime pods unable to reach the owner login (ADR-005 amendment).
+module "pod_identity_inventory_migrate" {
+  source = "../../modules/pod-identity"
+
+  name            = "${var.project}-${var.environment}"
+  service         = "inventory-migrate"
+  cluster_name    = module.eks.cluster_name
+  cluster_arn     = module.eks.cluster_arn
+  namespace       = "inventory"
+  service_account = "inventory-migrate"
+  db_resource_id  = module.rds.resource_id
+  db_user         = "svc_inventory_migrate"
+
+  permissions_boundary_arn = local.permissions_boundary_arn
+}
