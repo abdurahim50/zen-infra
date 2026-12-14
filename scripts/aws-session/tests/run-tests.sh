@@ -16,6 +16,13 @@ if bash "$here/test-mask.sh"; then ok "test-mask"; else bad "test-mask"; fi
 step "stage wrapper negative test"
 if bash "$here/test-wrapper.sh"; then ok "test-wrapper"; else bad "test-wrapper"; fi
 
+step "session check functions (ZPP-86)"
+if bash "$here/test-checks.sh"; then ok "test-checks"; else bad "test-checks"; fi
+
+step "test-checks fails when every check accepts everything (exactly 10 of 16)"
+out=$(CHECKS_NOOP=1 bash "$here/test-checks.sh"); rc=$?
+if [ "$rc" -eq 1 ] && grep -qx 'test-checks: 10 of 16 failed' <<< "$out"; then ok "no-op checks caught (10 of 16)"; else bad "no-op checks: rc=$rc (want 1, 10 of 16 failed)"; fi
+
 step "no unmasked output in the session scripts"
 if bash "$here/check-raw-output.sh" "$root/lib" "$root/zpp-70" "$root/zpp-73"; then ok "raw-output clean"; else bad "raw-output"; fi
 

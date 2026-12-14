@@ -1,0 +1,1 @@
+endpoint https://0123456789ABCDEF.gr7.us-east-1.eks.amazonaws.com

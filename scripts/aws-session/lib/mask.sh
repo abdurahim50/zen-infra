@@ -17,6 +17,7 @@ mask() {
     -e 's/(AWSReservedSSO_[A-Za-z0-9+=,.@-]+)_[0-9a-f]{16}/\1_<SUFFIX>/g' \
     -e 's/[A-Za-z0-9.-]*\.rds\.amazonaws\.com/<RDS_HOST>/g' \
     -e 's/[A-Za-z0-9.-]*\.eks\.amazonaws\.com/<EKS_HOST>/g' \
+    -e 's/[A-Za-z0-9<>_.-]*\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/<REGISTRY>/g' \
     -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<EMAIL>/g' \
     -e 's/[0-9]{12}/<ACCOUNT_ID>/g' \
     -e 's/ip-[0-9]{1,3}-[0-9]{1,3}-[0-9]{1,3}-[0-9]{1,3}/ip-<IP>/g' \

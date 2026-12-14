@@ -11,6 +11,10 @@ LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
 . "$LIB_DIR/mask.sh"
 # shellcheck source=../lib/identity.sh
 . "$LIB_DIR/identity.sh"
+# shellcheck source=checks.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/checks.sh"
+# shellcheck disable=SC2034  # used by the stages that source this file
+SQL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sql"
 
 # Second layer: the whole stage runs through mask; the exit code is kept.
 if [ -z "${ZPP_MASKED:-}" ]; then

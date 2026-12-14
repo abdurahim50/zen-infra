@@ -158,7 +158,9 @@ Pending:
 - **Separation kept:** Pod Identity session tags give the runtime service account no credentials for the migration role, and `svc_inventory` stays refused schema changes (SQLSTATE 42501).
 - **Accepted risk:** the schema owner can now log in. Mitigated by IAM-only login (no password exists), a service account used only by the migration Job, and a Job that exits after migrating. Revisit with GitOps (Sprint 7): run the Job only for deployments that carry new migrations.
 
-Verification (pending, ZPP-73 session): the Job creates the schema history and tables owned by `svc_inventory_migrate`; the runtime pod is refused DDL; the runtime service account cannot log in as `svc_inventory_migrate`.
+Verification (2026-12-14, ZPP-73 session): the Job applied 3 migrations as `svc_inventory_migrate`, which owns every inventory table including `flyway_schema_history`; the runtime user was refused ALTER, CREATE, DELETE and DROP (SQLSTATE 42501); each service account logged in only as its own database user and was refused as the other.
+
+- **RDS trap (ZPP-86):** a login role that inherits `rds_iam`, even through another role, can only log in with IAM. In the session, `GRANT svc_inventory_migrate TO pharma_admin` inherited by default (PostgreSQL 16 and later), so the master user inherited `rds_iam` and its password was refused. It was recovered with one IAM token login and a `REVOKE`. The schema step now grants `WITH INHERIT FALSE, SET TRUE`, checks that the admin does not inherit `rds_iam` while the grant exists, and checks the revoke. The read-back uses `USAGE` and `SET`, not `MEMBER`, which stays true for the role's creator. `tests/test-sql.sh` runs this SQL against PostgreSQL in CI.
 
 ## Control mapping (mapped, not certified)
 
@@ -191,3 +193,8 @@ Checked **2026-11-08**:
 - [Terraform: aws_db_instance](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/db_instance)
 - [Terraform: aws_db_parameter_group](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/db_parameter_group)
 - [Amazon RDS for PostgreSQL pricing](https://aws.amazon.com/rds/postgresql/pricing/)
+
+Checked **2026-12-14** (ZPP-86):
+
+- [PostgreSQL 18: GRANT, role membership options INHERIT and SET](https://www.postgresql.org/docs/18/sql-grant.html)
+- [PostgreSQL 18: pg_has_role, MEMBER, USAGE and SET](https://www.postgresql.org/docs/18/functions-info.html)
