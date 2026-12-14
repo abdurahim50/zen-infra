@@ -23,6 +23,7 @@ cases=(
   "zen-pharma-dev-postgres.abcdefghijkl.us-east-1.rds.amazonaws.com|host=zen-pharma-dev-postgres.abcdefghijkl.us-east-1.rds.amazonaws.com port=5432|<RDS_HOST>"
   "0123456789ABCDEF.gr7.us-east-1.eks.amazonaws.com|endpoint https://0123456789ABCDEF.gr7.us-east-1.eks.amazonaws.com|<EKS_HOST>"
   "someone@example.com|owner someone@example.com|<EMAIL>"
+  "123456789012.dkr.ecr.us-east-1.amazonaws.com|image 123456789012.dkr.ecr.us-east-1.amazonaws.com/zen-pharma/inventory-service|<REGISTRY>"
   "0123456789abcdef|identity role: AWSReservedSSO_AdministratorAccess_0123456789abcdef|AWSReservedSSO_AdministratorAccess_<SUFFIX>"
 )
 # text that must come through unchanged
@@ -31,6 +32,7 @@ clean=(
   "trivy version 0.70.0"
   "FreeableMemory 674234368"
   "Z1c rc=1 sqlstate=42501"
+  "label eks.amazonaws.com/nodegroup=zen-pharma-dev"
 )
 
 # run_suite <mask function>: prints failures, returns their count (max 255)

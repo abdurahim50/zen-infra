@@ -10,7 +10,7 @@ session follows a runbook in `docs/runbooks/`.
 | `lib/identity.sh` | `check_identity` and `check_network`: yes/no answers, never the value |
 | `zpp-70/` | The ZPP-70 session (Nov 30, 2026), runbook `docs/runbooks/pod-identity-db-login-proof.md` |
 | `zpp-73/` | The ZPP-73/77 session: inventory on dev EKS with its migration Job, runbook `docs/runbooks/inventory-on-eks-session.md` |
-| `tests/` | `run-tests.sh` and the checks it runs (`test-mask.sh`, `test-wrapper.sh`, `check-raw-output.sh`, `check-identifiers.sh`); the `session-scripts` workflow runs it on every pull request |
+| `tests/` | `run-tests.sh` and the checks it runs (`test-mask.sh`, `test-wrapper.sh`, `test-checks.sh`, `check-raw-output.sh`, `check-identifiers.sh`), plus `test-sql.sh`, which runs the ZPP-73 S3 and S7 SQL against PostgreSQL; the `session-scripts` workflow runs both on every pull request |
 
 ## What a session never prints
 
@@ -51,5 +51,7 @@ Session data lives in `$ZPP_SESSION_DIR` (default `~/zpp-proof/zpp70`), never in
 
 ```bash
 bash scripts/aws-session/tests/run-tests.sh
+# needs a throwaway PostgreSQL 16+; recreates pharmadb and its roles
+PSQL="docker exec -i <postgres container> psql" bash scripts/aws-session/tests/test-sql.sh
 shellcheck -x scripts/aws-session/lib/*.sh scripts/aws-session/zpp-70/*.sh scripts/aws-session/tests/*.sh
 ```

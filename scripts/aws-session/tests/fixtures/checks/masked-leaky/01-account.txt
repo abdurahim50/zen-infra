@@ -1,0 +1,1 @@
+caller arn:aws:sts::123456789012:assumed-role/x/y

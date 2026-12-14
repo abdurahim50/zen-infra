@@ -42,11 +42,10 @@ echo "item id ${id:-none}; POST $code; quantity ${qty:-none}" | tee "$EV/07-smok
 pass "GET finds the item; POST adjustment 201; quantity 10 + 5 = 15"
 
 echo "== the application's own database sessions"
-admin_sql "SELECT a.usename || '|' || s.ssl || '|' || count(*) FROM pg_stat_activity a JOIN pg_stat_ssl s ON s.pid = a.pid
-           WHERE a.usename LIKE 'svc_%' GROUP BY a.usename, s.ssl ORDER BY 1;" > "$EV/07-sessions.txt" 2>&1 || stop "sessions query"
+admin_sql "$(< "$SQL/s7-sessions.sql")" > "$EV/07-sessions.txt" 2>&1 \
+  || { show "$EV/07-sessions.txt"; stop "sessions query"; }
 show "$EV/07-sessions.txt"
-grep -qE '^svc_inventory\|t\|[1-5]$' "$EV/07-sessions.txt" || stop "expected 1 to 5 svc_inventory sessions, all TLS (pool max 5)"
-grep -qE '\|f\|' "$EV/07-sessions.txt" && stop "a service session without TLS"
+why=$(check_sessions "$EV/07-sessions.txt") || stop "$why (pool max 5)"
 pass "the pool logs in as svc_inventory over TLS, within its limit of 5"
 
 echo "== Pod Security refuses a privileged pod"

@@ -1,0 +1,7 @@
+svc_inventory|t|t
+svc_inventory_migrate|t|t
+schema-owner|svc_inventory_migrate
+admin-inherits-owner|f
+admin-can-set-owner|f
+admin-inherits-rds_iam|f
+database|pharmadb

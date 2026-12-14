@@ -1,0 +1,8 @@
+Masked evidence as S8 wrote it on 2026-12-14: none of this is a finding.
+image: <ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/zen-pharma/inventory-service@sha256:<digest>
+image: <REGISTRY>/zen-pharma/inventory-service
+github log: ***.dkr.ecr.us-east-1.amazonaws.com
+labels: eks.amazonaws.com/nodegroup eks.amazonaws.com/capacityType eks.amazonaws.com/sourceLaunchTemplateId
+principal: pods.eks.amazonaws.com
+endpoint: https://<EKS_HOST> host=<RDS_HOST> from <IP> node ip-<IP>.ec2.internal
+server v1.37.1-eks-91f89a9; R3 rc=1 sqlstate=42501; Plan: 61 to add

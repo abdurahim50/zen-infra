@@ -24,7 +24,7 @@ run `S9-destroy.sh`. Every stage stops on the first unexpected result.
 | `CONFIRM_HOME_NETWORK=yes S1-deploy.sh` | Local preview: dev 61 to add, shared no changes; endpoint allow-list set; rejected run re-run to the approval gate | Starts |
 | `S1b-wait.sh` | Applied plan equals the preview | Yes |
 | `S2-connect.sh` | Exactly two Pod Identity associations; capacity above the threshold set beforehand (largest pod fits one node; 750m CPU and 1536Mi free in total); overlay inputs written and ignored | Yes |
-| `S3-users.sh` | `svc_inventory` and `svc_inventory_migrate` LOGIN with `rds_iam`, no password; schema owned by the migration user; admin membership revoked | Yes |
+| `S3-users.sh` | `svc_inventory` and `svc_inventory_migrate` LOGIN with `rds_iam`, no password; schema owned by the migration user; the admin never inherits `rds_iam` (checked while its temporary grant exists, ZPP-86) and the grant is revoked | Yes |
 | `S4-prereq.sh` | Render uses the image by digest only; namespace enforces Pod Security restricted | Yes |
 | `S5-credentials.sh` | Each service account gets its own role with no API token mounted; default gets none; each can log in only as its own database user | Yes |
 | `S6-migrate.sh` | No Deployment before the Job completes; Flyway applies the migrations as the owner; every table owned by it | Yes |

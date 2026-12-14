@@ -25,29 +25,26 @@ spec:
   volumes: [{name: ca, configMap: {name: rds-ca}}]
 YAML
 kubectl -n dbadmin wait --for=condition=Ready pod/dbadmin --timeout=180s > /dev/null || stop "admin pod not Ready"
-admin_sql "CREATE USER svc_inventory; GRANT rds_iam TO svc_inventory;
-           CREATE ROLE svc_inventory_migrate LOGIN; GRANT rds_iam TO svc_inventory_migrate;
-           REVOKE CONNECT ON DATABASE pharmadb FROM PUBLIC;
-           GRANT CONNECT ON DATABASE pharmadb TO svc_inventory, svc_inventory_migrate;" > "$EV/03-users.txt" 2>&1 \
+# The SQL is in sql/ and the checks in checks.sh, shared with tests/test-sql.sh,
+# which runs them against PostgreSQL in CI (ZPP-86).
+admin_sql "$(< "$SQL/s3-users.sql")" > "$EV/03-users.txt" 2>&1 \
   || { show "$EV/03-users.txt"; stop "create users"; }
-if admin_sql "GRANT svc_inventory_migrate TO pharma_admin; CREATE SCHEMA inventory AUTHORIZATION svc_inventory_migrate;" > "$EV/03-schema.txt" 2>&1; then
-  save SCHEMA_PATH authorization
-else
-  show "$EV/03-schema.txt"; echo "AUTHORIZATION refused: recorded fallback (create, then ALTER SCHEMA OWNER)"
-  admin_sql "CREATE SCHEMA inventory; ALTER SCHEMA inventory OWNER TO svc_inventory_migrate;" > "$EV/03-schema-fallback.txt" 2>&1 \
-    || { show "$EV/03-schema-fallback.txt"; stop "schema fallback failed"; }
-  save SCHEMA_PATH alter-owner
-fi
-admin_sql "REVOKE svc_inventory_migrate FROM pharma_admin;" > /dev/null 2>&1 || true
-admin_sql "SELECT r.rolname, r.rolcanlogin, pg_has_role(r.rolname, 'rds_iam', 'member') FROM pg_roles r
-           WHERE r.rolname IN ('svc_inventory','svc_inventory_migrate') ORDER BY 1;
-           SELECT 'schema-owner', nspowner::regrole FROM pg_namespace WHERE nspname = 'inventory';
-           SELECT 'admin-member-of-owner', pg_has_role('pharma_admin', 'svc_inventory_migrate', 'member');
-           SELECT 'database', current_database();" > "$EV/03-roles.txt" 2>&1 || stop "roles query"
+admin_sql "$(< "$SQL/s3-schema.sql")" > "$EV/03-schema.txt" 2>&1 \
+  || { show "$EV/03-schema.txt"; stop "schema"; }
+# While the temporary grant exists: a new password login must still work, and
+# the admin must not inherit rds_iam (on 2026-12-14 it did; RDS then refused
+# its password). Recovery if this stops: ZPP-86 (one IAM token login, REVOKE).
+admin_sql "$(< "$SQL/s3-admin-check.sql")" > "$EV/03-admin-check.txt" 2>&1 \
+  || { show "$EV/03-admin-check.txt"; stop "admin password login refused after the schema step (see ZPP-86)"; }
+why=$(check_admin "$EV/03-admin-check.txt") || { show "$EV/03-admin-check.txt"; stop "$why"; }
+admin_sql "$(< "$SQL/s3-revoke.sql")" > "$EV/03-revoke.txt" 2>&1 \
+  || { show "$EV/03-revoke.txt"; stop "revoke"; }
+why=$(check_revoke "$EV/03-revoke.txt") || { show "$EV/03-revoke.txt"; stop "$why"; }
+admin_sql "$(< "$SQL/s3-readback.sql")" > "$EV/03-roles.txt" 2>&1 \
+  || { show "$EV/03-roles.txt"; stop "roles query"; }
 show "$EV/03-roles.txt"
-[ "$(tr '\n' ' ' < "$EV/03-roles.txt")" = "svc_inventory|t|t svc_inventory_migrate|t|t schema-owner|svc_inventory_migrate admin-member-of-owner|f database|pharmadb " ] \
-  || stop "unexpected roles, schema owner or admin membership"
-pass "both users LOGIN + rds_iam; schema owned by svc_inventory_migrate ($SCHEMA_PATH); admin no longer a member"
+why=$(check_readback "$EV/03-roles.txt" "$SQL/s3-readback.expected") || stop "$why"
+pass "both users LOGIN + rds_iam; schema owned by svc_inventory_migrate; the admin never inherited rds_iam and cannot use the owner role"
 save S3_DONE "$(now)"
 echo "Next: bash S4-prereq.sh"
 elapsed

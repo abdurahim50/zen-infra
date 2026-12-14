@@ -6,7 +6,11 @@
 # the mask and wrapper negative tests, the raw-output check and the identifier
 # scan, each proven to fail on a fixture.
 #
-# No path filter: the job always runs (about 30 seconds), so it can be a
+# ZPP-86: the same job runs tests/test-sql.sh against a throwaway PostgreSQL
+# service container (pinned by digest, no ports published, trust auth inside
+# it only), so the session's SQL is executed, not just linted.
+#
+# No path filter: the job always runs (about a minute), so it can be a
 # required check without a pending-forever status. No cloud credentials.
 # Actions are pinned to full commit SHAs; ShellCheck is a pinned release
 # verified by SHA-256, the same way Trivy is installed in terraform-checks.
@@ -29,6 +33,15 @@ jobs:
     name: session-scripts
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    services:
+      postgres:
+        # Same pinned image as the kind rehearsal (zen-gitops apps/inventory/overlays/local).
+        image: postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,3 +73,8 @@ jobs:
 
       - name: Masking tests and checks
         run: bash scripts/aws-session/tests/run-tests.sh
+
+      - name: SQL tests (real PostgreSQL, ZPP-86)
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: PSQL="docker exec -i ${PG_CONTAINER} psql" bash scripts/aws-session/tests/test-sql.sh

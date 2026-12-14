@@ -13,8 +13,10 @@ M="$P/masked"; rm -rf "$M"; mkdir -p "$M"
 # shellcheck disable=SC2094  # reads $EV, writes $M: never the same file
 for f in "$EV"/*; do [ -f "$f" ] && mask < "$f" > "$M/$(basename "$f")"; done
 ip=$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')
-leak=$(grep -rlE '[0-9]{12}|(rds|eks)\.amazonaws\.com|dkr\.ecr\.' "$M"; [ -n "$ip" ] && grep -rlF "$ip" "$M"); unset ip
-[ -z "$leak" ] || { echo "$leak"; stop "unmasked value found in the files above: do not paste them"; }
+[ -n "$ip" ] || stop "could not read the public IP for the leak scan"
+# Raw values only (checks.sh): masked text and AWS label keys are not findings (ZPP-86).
+leak=$(scan_unmasked "$M" "$ip"); s=$?; unset ip
+[ "$s" -eq 0 ] || { echo "$leak"; stop "raw identifier in the masked files above (file:type): do not paste them"; }
 pass "$(find "$M" -maxdepth 1 -type f | wc -l) masked evidence files in $M; no account ID, host, registry or public IP"
 save S8_DONE "$(now)"
 echo "Next: bash S9-destroy.sh"
