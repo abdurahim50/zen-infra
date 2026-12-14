@@ -53,8 +53,8 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          files=(lib/*.sh zpp-70/*.sh tests/*.sh)
-          [ "${#files[@]}" -ge 10 ] || { echo "expected at least 10 scripts, found ${#files[@]}"; exit 1; }
+          files=(lib/*.sh zpp-70/*.sh zpp-73/*.sh tests/*.sh)
+          [ "${#files[@]}" -ge 30 ] || { echo "expected at least 30 scripts, found ${#files[@]}"; exit 1; }
           shellcheck -x "${files[@]}"
           echo "shellcheck: ${#files[@]} files clean"
 

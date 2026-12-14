@@ -9,6 +9,7 @@ session follows a runbook in `docs/runbooks/`.
 | `lib/mask.sh` | `mask`, `show` and `say`: the only way a script shows output |
 | `lib/identity.sh` | `check_identity` and `check_network`: yes/no answers, never the value |
 | `zpp-70/` | The ZPP-70 session (Nov 30, 2026), runbook `docs/runbooks/pod-identity-db-login-proof.md` |
+| `zpp-73/` | The ZPP-73/77 session: inventory on dev EKS with its migration Job, runbook `docs/runbooks/inventory-on-eks-session.md` |
 | `tests/` | `run-tests.sh` and the checks it runs (`test-mask.sh`, `test-wrapper.sh`, `check-raw-output.sh`, `check-identifiers.sh`); the `session-scripts` workflow runs it on every pull request |
 
 ## What a session never prints
