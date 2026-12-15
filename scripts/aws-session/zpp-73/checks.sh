@@ -4,20 +4,21 @@
 # and returns 1. Sourced by lib.sh and by tests/test-checks.sh and
 # tests/test-sql.sh, so the session and its tests use the same code.
 
-# check_admin <file>: output of sql/s3-admin-check.sql.
+# check_admin <file>: output of sql/s3-admin-check.sql (ZPP-89: SET, not
+# USAGE; see that file).
 check_admin() {
   local got
   got=$(< "$1")
-  [ "$got" = "admin-inherits-rds_iam|f" ] && return 0
-  if [ "$got" = "admin-inherits-rds_iam|t" ]; then
-    echo "the admin inherits rds_iam: on RDS its password login is now refused"
+  [ "$got" = "admin-can-set-rds_iam|f" ] && return 0
+  if [ "$got" = "admin-can-set-rds_iam|t" ]; then
+    echo "the admin can SET ROLE into rds_iam: on RDS its password login is refused"
   else
     echo "unexpected admin check output"
   fi
   return 1
 }
 
-# check_revoke <file>: output of sql/s3-revoke.sql. PostgreSQL only warns
+# check_revoke <file>: output of sql/s3-revoke.sql (recovery only). PostgreSQL only warns
 # when a REVOKE matches no grant, so a WARNING means nothing was revoked.
 check_revoke() {
   grep -q 'REVOKE ROLE' "$1" || { echo "no REVOKE ROLE in the output"; return 1; }

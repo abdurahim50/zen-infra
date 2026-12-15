@@ -30,7 +30,7 @@ whole session from one network (the EKS endpoint allow-list).
 | `CONFIRM_HOME_NETWORK=yes S1-deploy.sh` | Local preview: dev 61 to add, shared no changes; endpoint allow-list set; rejected run re-run to the approval gate | Starts |
 | `S1b-wait.sh` | Applied plan equals the preview | Yes |
 | `S2-connect.sh` | Exactly two Pod Identity associations; capacity above the threshold set beforehand, Argo CD core included (largest pod fits one node; 1250m CPU and 2560Mi free in total) | Yes |
-| `S3-users.sh` | `svc_inventory` and `svc_inventory_migrate` LOGIN with `rds_iam`, no password; schema owned by the migration user; the admin never inherits `rds_iam` (ZPP-86) and the grant is revoked | Yes |
+| `S3-users.sh` | `svc_inventory` and `svc_inventory_migrate` LOGIN with `rds_iam`, no password; schema created in one transaction, owned by the migration user (ZPP-89); a fresh admin password login works after it; the admin cannot SET ROLE into `rds_iam`; re-runnable | Yes |
 | `S4-argocd.sh` | Argo CD core from the vendored, pinned install: no API server or UI, no ApplicationSet controller, no admin secret, `argocd` enforces restricted; a read-only deploy key (private key only in the cluster); bootstrap ConfigMaps from Terraform outputs and the pinned CA; `root-dev` Synced and Healthy, creating exactly `inventory-dev`; service accounts created (wave -2) | Yes |
 | `S5-credentials.sh` | Each service account gets its own role with no API token mounted; default gets none; each can log in only as its own database user | Yes |
 | `S6-sync.sh` | `inventory-dev` Synced and Healthy; Job and Deployment run the pinned digest; the migration Job (Sync hook, wave -1) completed before the Deployment was created; Flyway applied the migrations; every table owned by the migration user | Yes |
@@ -42,5 +42,6 @@ whole session from one network (the EKS endpoint allow-list).
 
 - `root-dev` or `inventory-dev` not Synced: the stage prints the Application conditions (masked). A repository error means the deploy key or repository secret; a project error means a manifest outside `zen-pharma-dev`. Fix in a zen-gitops pull request, never by hand in the cluster (self-heal would revert it).
 - The migration Job fails: the sync stops before wave 0, so no Deployment is created. Read the masked Job log, fix in a pull request, then let Argo CD retry.
-- S3 stops and the admin password is then refused (`PAM authentication failed`): the admin's temporary grant of the schema owner role made it IAM-only on RDS (ZPP-89; `INHERIT FALSE` does not prevent it). Do not rerun S3. Run `S3-recover.sh` (one IAM token login as the admin, REVOKE, password login proven again), then `S3-finish.sh` (finishes S3 from the database's actual state, with the same checks). Both were used on 2026-12-14.
+- S3 stops on a dropped stream (`websocket: close 1006`): run S3 again; every step is re-runnable (ZPP-89).
+- The admin password is refused (`PAM authentication failed`): the admin can SET ROLE into `rds_iam`, so RDS made it IAM-only (ZPP-89). Run `S3-recover.sh` (one IAM token login as the admin, `REVOKE`, password login proven again), then S3 again, and record it on the ticket. Used on 2026-12-14 with the older S3.
 - A deploy key is left after S9: delete it in the zen-gitops settings (Deploy keys), then rerun S9 until every leftover check passes.

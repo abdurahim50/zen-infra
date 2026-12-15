@@ -7,5 +7,5 @@ SELECT r.rolname, r.rolcanlogin, pg_has_role(r.rolname, 'rds_iam', 'MEMBER')
 SELECT 'schema-owner', nspowner::regrole FROM pg_namespace WHERE nspname = 'inventory';
 SELECT 'admin-inherits-owner', pg_has_role('pharma_admin', 'svc_inventory_migrate', 'USAGE');
 SELECT 'admin-can-set-owner', pg_has_role('pharma_admin', 'svc_inventory_migrate', 'SET');
-SELECT 'admin-inherits-rds_iam', pg_has_role('pharma_admin', 'rds_iam', 'USAGE');
+SELECT 'admin-can-set-rds_iam', pg_has_role('pharma_admin', 'rds_iam', 'SET');
 SELECT 'database', current_database();
