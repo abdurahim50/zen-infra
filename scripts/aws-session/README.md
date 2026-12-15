@@ -10,7 +10,8 @@ session follows a runbook in `docs/runbooks/`.
 | `lib/identity.sh` | `check_identity` and `check_network`: yes/no answers, never the value |
 | `zpp-70/` | The ZPP-70 session (Nov 30, 2026), runbook `docs/runbooks/pod-identity-db-login-proof.md` |
 | `zpp-73/` | The ZPP-73/77 session: inventory on dev EKS with its migration Job, runbook `docs/runbooks/inventory-on-eks-session.md` |
-| `tests/` | `run-tests.sh` and the checks it runs (`test-mask.sh`, `test-wrapper.sh`, `test-checks.sh`, `check-raw-output.sh`, `check-identifiers.sh`), plus `test-sql.sh`, which runs the ZPP-73 S3 and S7 SQL against PostgreSQL; the `session-scripts` workflow runs both on every pull request |
+| `zpp-87/` | The ZPP-87 session: Argo CD deploys inventory to dev EKS from zen-gitops (reuses `zpp-73/sql` and `zpp-73/checks.sh`; deploy-key helpers in `keys.sh`), runbook `docs/runbooks/argocd-dev-session.md` |
+| `tests/` | `run-tests.sh` and the checks it runs (`test-mask.sh`, `test-wrapper.sh`, `test-checks.sh`, `test-keys.sh`, `check-raw-output.sh`, `check-identifiers.sh`), plus `test-sql.sh`, which runs the ZPP-73 S3 and S7 SQL against PostgreSQL; the `session-scripts` workflow runs both on every pull request |
 
 ## What a session never prints
 
