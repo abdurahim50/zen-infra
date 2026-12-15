@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # S3-recover (ZPP-87 session, Dec 14): the admin's password login is refused
 # ("PAM authentication failed") while it holds the temporary grant of
-# svc_inventory_migrate, even with INHERIT FALSE (ZPP-86). Same recovery as
+# svc_inventory_migrate, even with INHERIT FALSE (ZPP-86; fixed in ZPP-89 by
+# creating the schema in one transaction, so this is for an older S3 or an
+# unexpected lockout). Same recovery as
 # the ZPP-73 session: one login as pharma_admin with an IAM token, REVOKE the
 # grant, then prove the password login works again. The token is a credential:
 # it goes to psql on stdin only and is never printed or saved.
@@ -13,7 +15,7 @@ need_cluster
 kubectl -n dbadmin wait --for=condition=Ready pod/dbadmin --timeout=60s > /dev/null || stop "admin pod not Ready"
 echo "== password login (expected to be refused now)"
 if admin_sql "SELECT 1;" > "$EV/03-recover-before.txt" 2>&1; then
-  say "password login works: nothing to recover; run S3-finish.sh"; exit 0
+  say "password login works: nothing to recover; run S3-users.sh"; exit 0
 fi
 grep -q 'PAM authentication failed' "$EV/03-recover-before.txt" || { show "$EV/03-recover-before.txt"; stop "refused for another reason"; }
 pass "password login refused with PAM: the admin is treated as IAM-only"
@@ -32,5 +34,5 @@ echo "== password login again"
 ok=no; for _ in 1 2 3 4 5 6; do admin_sql "SELECT 1;" > "$EV/03-recover-after.txt" 2>&1 && { ok=yes; break; }; sleep 10; done
 [ "$ok" = yes ] || { show "$EV/03-recover-after.txt"; stop "password login still refused after the revoke"; }
 pass "admin password login works again"
-echo "Next: bash S3-finish.sh"
+echo "Next: bash S3-users.sh (re-runnable since ZPP-89)"
 elapsed

@@ -1,6 +1,6 @@
 # ADR-005: RDS PostgreSQL design for the dev environment
 
-- Status: Accepted (amended 2026-11-24: decision 4, instance class)
+- Status: Accepted (amended 2026-11-24: decision 4, instance class; 2026-12-02: migration user logs in through IAM; 2026-12-14: schema creation without an admin lockout)
 - Date: 2026-11-08
 - Deciders: Platform Engineering
 
@@ -160,7 +160,36 @@ Pending:
 
 Verification (2026-12-14, ZPP-73 session): the Job applied 3 migrations as `svc_inventory_migrate`, which owns every inventory table including `flyway_schema_history`; the runtime user was refused ALTER, CREATE, DELETE and DROP (SQLSTATE 42501); each service account logged in only as its own database user and was refused as the other.
 
-- **RDS trap (ZPP-86):** a login role that inherits `rds_iam`, even through another role, can only log in with IAM. In the session, `GRANT svc_inventory_migrate TO pharma_admin` inherited by default (PostgreSQL 16 and later), so the master user inherited `rds_iam` and its password was refused. It was recovered with one IAM token login and a `REVOKE`. The schema step now grants `WITH INHERIT FALSE, SET TRUE`, checks that the admin does not inherit `rds_iam` while the grant exists, and checks the revoke. The read-back uses `USAGE` and `SET`, not `MEMBER`, which stays true for the role's creator. `tests/test-sql.sh` runs this SQL against PostgreSQL in CI.
+- **RDS trap (ZPP-86):** a login role that inherits `rds_iam`, even through another role, can only log in with IAM. In the session, `GRANT svc_inventory_migrate TO pharma_admin` inherited by default (PostgreSQL 16 and later), so the master user inherited `rds_iam` and its password was refused. It was recovered with one IAM token login and a `REVOKE`. The schema step then granted `WITH INHERIT FALSE, SET TRUE`, checked that the admin did not inherit `rds_iam` while the grant existed, and checked the revoke. That was not enough: see the next amendment (ZPP-89). The read-back uses `USAGE` and `SET`, not `MEMBER`, which stays true for the role's creator. `tests/test-sql.sh` runs this SQL against PostgreSQL in CI.
+
+## Amendment (2026-12-14): schema creation without an admin lockout (ZPP-89)
+
+**Finding.** In the ZPP-87 session the master user was locked out again (`PAM authentication failed`) while it held `svc_inventory_migrate` `WITH INHERIT FALSE, SET TRUE`. Inheritance was not the trigger. AWS warns against giving `rds_iam` to a user directly or through nested grants, and says the master user then has to log in through IAM. RDS selects IAM logins with a `+rds_iam` rule in `pg_hba.conf`; in PostgreSQL that `+` syntax matches direct and indirect members, with no INHERIT or SET filter.
+
+**Model (not AWS-documented).** The master user is always a member of `rds_iam` in the catalog: it holds the admin option on it, and since PostgreSQL 16 it keeps an automatic membership in every role it creates. Yet its password works after the users are created. Measured on PostgreSQL 16, the admin's relation to `rds_iam`:
+
+| Case | MEMBER | USAGE | SET | RDS |
+|---|---|---|---|---|
+| After creating the users | true | false | false | password login works |
+| Plain grant (ZPP-73 session) | true | true | true | locked out |
+| `INHERIT FALSE, SET TRUE` grant (ZPP-87 session) | true | false | true | locked out |
+
+SET matches all three observations: a login that can `SET ROLE` into `rds_iam` through any chain becomes IAM-only. USAGE, the ZPP-86 check, missed the second lockout.
+
+**Decision.**
+
+| Option | Verdict |
+|---|---|
+| **A. Grant, create and revoke in one transaction** (chosen) | The grant is never committed, so no login can see it; a dropped connection rolls the block back and leaves no grant. Smallest change |
+| B. The migration user creates its own schema over IAM in S3 | No admin grant at all, but more session steps and a temporary `CREATE` on the database |
+| C. Flyway creates the schema | The migration user would keep `CREATE` on the database permanently, and the service sets `create-schemas=false` on purpose |
+
+- `sql/s3-schema.sql` is one `DO` block: `GRANT ... WITH INHERIT FALSE, SET TRUE`, `CREATE SCHEMA inventory AUTHORIZATION svc_inventory_migrate`, `REVOKE`. Nothing happens if the schema exists.
+- S3 is re-runnable (roles created only if missing), so a dropped `kubectl exec` stream means running S3 again.
+- **Checks:** in S3, a fresh password login as the master user after the schema step (the ground truth; only RDS can prove its rule), then the admin cannot `SET ROLE` into `rds_iam` or use the owner role. In CI, `tests/test-sql.sh` proves the SET check fails on both earlier grants, the schema step is a single block in the right order, a re-run changes nothing, and a connection killed inside the transaction leaves no schema and no grant.
+- **Recovery** if the master user is ever locked out: one IAM token login as that user and `REVOKE` (`zpp-87/S3-recover.sh`).
+
+Verification pending: the next paid session (S3 once, no PAM refusal).
 
 ## Control mapping (mapped, not certified)
 
@@ -193,6 +222,12 @@ Checked **2026-11-08**:
 - [Terraform: aws_db_instance](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/db_instance)
 - [Terraform: aws_db_parameter_group](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/db_parameter_group)
 - [Amazon RDS for PostgreSQL pricing](https://aws.amazon.com/rds/postgresql/pricing/)
+
+Checked **2026-12-14** (ZPP-89):
+
+- [Amazon RDS: database authentication (rds_iam directly or indirectly)](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/database-authentication.html)
+- [PostgreSQL: pg_hba.conf, the + group syntax](https://www.postgresql.org/docs/current/auth-pg-hba-conf.html)
+- [pgsql-general: pg_hba.conf role matching ignores INHERIT and SET (v16)](https://postgresql.org/message-id/CA%2BTgmobAZQo8KgVjDFsp%3DhGmMxEgmCXE_FNEWoCiSr6qmgPTBg%40mail.gmail.com)
 
 Checked **2026-12-14** (ZPP-86):
 

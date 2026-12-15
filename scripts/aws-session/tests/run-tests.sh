@@ -19,9 +19,9 @@ if bash "$here/test-wrapper.sh"; then ok "test-wrapper"; else bad "test-wrapper"
 step "session check functions (ZPP-86)"
 if bash "$here/test-checks.sh"; then ok "test-checks"; else bad "test-checks"; fi
 
-step "test-checks fails when every check accepts everything (exactly 10 of 16)"
+step "test-checks fails when every check accepts everything (exactly 11 of 17)"
 out=$(CHECKS_NOOP=1 bash "$here/test-checks.sh"); rc=$?
-if [ "$rc" -eq 1 ] && grep -qx 'test-checks: 10 of 16 failed' <<< "$out"; then ok "no-op checks caught (10 of 16)"; else bad "no-op checks: rc=$rc (want 1, 10 of 16 failed)"; fi
+if [ "$rc" -eq 1 ] && grep -qx 'test-checks: 11 of 17 failed' <<< "$out"; then ok "no-op checks caught (11 of 17)"; else bad "no-op checks: rc=$rc (want 1, 11 of 17 failed)"; fi
 
 step "deploy-key helpers (ZPP-87)"
 if bash "$here/test-keys.sh"; then ok "test-keys"; else bad "test-keys"; fi

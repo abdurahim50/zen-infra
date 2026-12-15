@@ -29,8 +29,9 @@ fail_case() {  # fail_case <name> <reason substring> <function> <args...>
 put() { printf '%s\n' "$2" > "$T/$1"; }
 
 echo "== check_admin"
-put a-ok 'admin-inherits-rds_iam|f';  pass_case "admin does not inherit rds_iam" check_admin "$T/a-ok"
-put a-bad 'admin-inherits-rds_iam|t'; fail_case "admin inherits rds_iam (Dec 14)" "inherits rds_iam" check_admin "$T/a-bad"
+put a-ok 'admin-can-set-rds_iam|f';  pass_case "admin cannot SET ROLE into rds_iam" check_admin "$T/a-ok"
+put a-bad 'admin-can-set-rds_iam|t'; fail_case "admin can SET ROLE into rds_iam (both Dec 14 lockouts)" "SET ROLE into rds_iam" check_admin "$T/a-bad"
+put a-old 'admin-inherits-rds_iam|f'; fail_case "old ZPP-86 output (USAGE) is not accepted" "unexpected" check_admin "$T/a-old"
 put a-err 'psql: error: FATAL'; fail_case "admin check errored" "unexpected" check_admin "$T/a-err"
 
 echo "== check_revoke"

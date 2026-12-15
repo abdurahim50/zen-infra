@@ -3,8 +3,9 @@
 # the output with the same functions the session uses (zpp-73/checks.sh).
 # The database stands in for RDS: rds_iam and rds_superuser are plain roles,
 # and pharma_admin is a CREATEROLE login like the RDS master user. It proves
-# the SQL logic (inheritance, ownership, output format), not RDS's PAM login;
-# the session checks that with a real password login after the schema step.
+# the SQL logic (the SET property, ownership, re-runs, a dropped transaction,
+# output format), not RDS's own login rule: the session proves that with a
+# fresh password login after the schema step (ZPP-89).
 #
 # Usage: PSQL="<command that runs psql as a superuser>" test-sql.sh
 #   CI:    PSQL="docker exec -i <container> psql"
@@ -45,30 +46,69 @@ v=$(super "SHOW server_version_num") || { echo "cannot connect as postgres"; exi
 [ "$v" -ge 160000 ] || { echo "PostgreSQL 16 or later required (server $v)"; exit 2; }
 echo "server_version_num $v"
 
-echo "== S3 as written: the admin never inherits rds_iam"
+schema_owner() { admin "SELECT coalesce((SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname = 'inventory'), 'none')"; }
+
+echo "== S3 as written (ZPP-89): one-transaction schema step"
 reset_db || { echo "setup failed"; exit 2; }
 if admin "$(< "$Z/sql/s3-schema.sql")" > "$T/schema" 2>&1; then ok "schema step ran"; else bad "schema step: $(head -1 "$T/schema")"; fi
+if [ "$(schema_owner)" = svc_inventory_migrate ]; then ok "schema owned by svc_inventory_migrate"; else bad "schema owner: $(schema_owner)"; fi
 admin "$(< "$Z/sql/s3-admin-check.sql")" > "$T/admin" 2>&1
-if why=$(check_admin "$T/admin"); then ok "admin check: admin-inherits-rds_iam|f while the grant exists"; else bad "admin check: $why"; fi
-admin "$(< "$Z/sql/s3-revoke.sql")" > "$T/revoke" 2>&1
-if why=$(check_revoke "$T/revoke"); then ok "revoke applied (no WARNING)"; else bad "revoke: $why"; fi
+if why=$(check_admin "$T/admin"); then ok "admin check: admin-can-set-rds_iam|f after the step"; else bad "admin check: $why"; fi
 admin "$(< "$Z/sql/s3-readback.sql")" > "$T/readback" 2>&1
 if why=$(check_readback "$T/readback" "$Z/sql/s3-readback.expected"); then ok "read-back equals s3-readback.expected"
 else bad "read-back: $why"; sed 's/^/        /' "$T/readback"; fi
 
-echo "== negative: the Dec 14 schema step must fail the admin check, for the inheritance reason"
+echo "== S3 re-run: users and schema steps again change nothing"
+if admin "$(< "$Z/sql/s3-users.sql")" > "$T/users2" 2>&1 && admin "$(< "$Z/sql/s3-schema.sql")" > "$T/schema2" 2>&1; then ok "users and schema steps ran again without error"
+else bad "re-run: $(cat "$T/users2" "$T/schema2" | head -2)"; fi
+admin "$(< "$Z/sql/s3-readback.sql")" > "$T/readback2" 2>&1
+if why=$(check_readback "$T/readback2" "$Z/sql/s3-readback.expected"); then ok "read-back unchanged after the re-run"; else bad "read-back after re-run: $why"; fi
+
+echo "== negative: both Dec 14 grants must fail the admin check, for the SET reason"
+for fx in s3-schema-dec14.sql:ZPP-73 s3-schema-zpp86.sql:ZPP-86; do
+  reset_db || { echo "setup failed"; exit 2; }
+  admin "$(< "$here/fixtures/${fx%%:*}")" > /dev/null 2>&1
+  admin "$(< "$Z/sql/s3-admin-check.sql")" > "$T/admin-old" 2>&1
+  why=$(check_admin "$T/admin-old"); rc=$?
+  if [ "$rc" -eq 1 ] && [ "$(< "$T/admin-old")" = 'admin-can-set-rds_iam|t' ] && [[ $why == *"SET ROLE into rds_iam"* ]]; then
+    ok "${fx##*:} grant rejected: the admin can SET ROLE into rds_iam"
+  else bad "${fx##*:} grant: rc=$rc output=$(< "$T/admin-old") reason=$why"; fi
+done
+# The ZPP-86 check measured USAGE, which stays false here: why it passed in CI
+# and the admin was still locked out in the ZPP-87 session.
+if [ "$(admin "SELECT pg_has_role('pharma_admin', 'rds_iam', 'USAGE')")" = f ]; then ok "ZPP-86 grant: USAGE is false (why the old check missed it)"
+else bad "ZPP-86 grant: USAGE not false"; fi
+
+echo "== the schema step is one statement (one transaction) that grants, creates and revokes, in that order"
+body=$(grep -v '^[[:space:]]*--' "$Z/sql/s3-schema.sql" | tr -s '[:space:]' ' ')
+if [[ $body =~ ^\ ?DO\ \$\$.*GRANT\ svc_inventory_migrate\ TO\ pharma_admin.*CREATE\ SCHEMA\ inventory.*REVOKE\ svc_inventory_migrate\ FROM\ pharma_admin.*END\ \$\$\;\ ?$ ]] \
+  && [ "$(grep -o ';' <<< "${body##*END \$\$}" | wc -l)" -eq 1 ] && [ "$(grep -o '\$\$' <<< "$body" | wc -l)" -eq 2 ]; then
+  ok "s3-schema.sql is a single DO block: GRANT, CREATE SCHEMA, REVOKE"
+else bad "s3-schema.sql is not a single DO block with GRANT, CREATE SCHEMA, REVOKE in order"; fi
+
+echo "== a connection dropped inside the schema transaction commits nothing"
 reset_db || { echo "setup failed"; exit 2; }
-admin "$(< "$here/fixtures/s3-schema-dec14.sql")" > /dev/null 2>&1
-admin "$(< "$Z/sql/s3-admin-check.sql")" > "$T/admin-old" 2>&1
-why=$(check_admin "$T/admin-old"); rc=$?
-if [ "$rc" -eq 1 ] && [ "$(< "$T/admin-old")" = 'admin-inherits-rds_iam|t' ] && [[ $why == *"inherits rds_iam"* ]]; then
-  ok "Dec 14 SQL rejected: the admin inherits rds_iam"
-else bad "Dec 14 SQL: rc=$rc output=$(< "$T/admin-old") reason=$why"; fi
-admin "SELECT 'member', pg_has_role('pharma_admin', 'svc_inventory_migrate', 'MEMBER')" > "$T/member" 2>&1
-admin "$(< "$Z/sql/s3-revoke.sql")" > /dev/null 2>&1
-admin "SELECT 'member', pg_has_role('pharma_admin', 'svc_inventory_migrate', 'MEMBER')" > "$T/member-after" 2>&1
-if [ "$(< "$T/member-after")" = 'member|t' ]; then ok "MEMBER stays true after the revoke (why the read-back uses USAGE and SET)"
-else bad "MEMBER after revoke: $(< "$T/member-after")"; fi
+"${PS[@]}" -X -q -v ON_ERROR_STOP=1 -U pharma_admin -d pharmadb > "$T/drop" 2>&1 <<'SQL' &
+BEGIN;
+GRANT svc_inventory_migrate TO pharma_admin WITH INHERIT FALSE, SET TRUE;
+CREATE SCHEMA inventory AUTHORIZATION svc_inventory_migrate;
+SELECT pg_sleep(30);
+COMMIT;
+SQL
+bg=$!
+pid=""
+for _ in $(seq 1 40); do
+  pid=$(super "SELECT pid FROM pg_stat_activity WHERE usename = 'pharma_admin' AND query LIKE 'SELECT pg_sleep%'" pharmadb)
+  [ -n "$pid" ] && break
+  sleep 0.25
+done
+if [ -n "$pid" ] && [ "$(super "SELECT pg_terminate_backend($pid)")" = t ]; then
+  wait "$bg" 2> /dev/null; bg=""
+  if [ "$(schema_owner)" = none ] && [ "$(admin "SELECT pg_has_role('pharma_admin', 'rds_iam', 'SET')")" = f ]; then
+    ok "connection killed mid-transaction: no schema, no grant left"
+  else bad "after the dropped connection: schema=$(schema_owner) set=$(admin "SELECT pg_has_role('pharma_admin', 'rds_iam', 'SET')")"; fi
+else bad "could not find and end the transaction's connection"; fi
+[ -n "$bg" ] && { kill "$bg" 2> /dev/null; wait "$bg" 2> /dev/null; bg=""; }
 
 echo "== S7 sessions query: real output format"
 reset_db || { echo "setup failed"; exit 2; }
