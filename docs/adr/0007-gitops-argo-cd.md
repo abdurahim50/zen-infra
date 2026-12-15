@@ -87,7 +87,7 @@ Argo CD orders by phase, then by wave, and applies the next wave only when the e
 
 **Decision 4, project kinds: no `ConfigMap`.** The namespaced allow list of `zen-pharma-dev` is `ServiceAccount`, `Service`, `Deployment` and `Job`. The only ConfigMaps the service uses are the bootstrap ConfigMaps of decision 5, which Argo CD does not manage, so allowing the kind would only widen what an Application could deploy. A policy check in the zen-gitops CI gate (`ci/check-argocd.py`) enforces the project rules on every pull request.
 
-**Verification so far (kind rehearsal, zen-gitops `scripts/rehearse-argocd-kind.sh`, 17 of 17 checks):** Argo CD core read zen-gitops main over SSH with a read-only deploy key; the migration Job completed before the Deployment was created; the smoke test passed; a manual scale to 0 was reverted by self-heal; an Application aimed at `kube-system` and one from another repository were each refused for their own reason; no `argocd-initial-admin-secret` existed; the deploy key was deleted and confirmed gone. The same checks run in the paid session (`scripts/aws-session/zpp-87/`, runbook `docs/runbooks/argocd-dev-session.md`), with IAM database login and the real image.
+**Verification so far (kind rehearsal, zen-gitops `scripts/rehearse-argocd-kind.sh`, 17 of 17 checks):** Argo CD core read zen-gitops main over SSH with a read-only deploy key; the migration Job completed before the Deployment was created; the smoke test passed; a manual scale to 0 was reverted by self-heal; an Application aimed at `kube-system` and one from another repository were each refused for their own reason; no `argocd-initial-admin-secret` existed; the deploy key was deleted and confirmed gone. The same checks then passed in the paid session (see Verification).
 
 ## Cost and operating model
 
@@ -109,7 +109,7 @@ Argo CD orders by phase, then by wave, and applies the next wave only when the e
 
 ## Verification
 
-Kind rehearsal passed (see the amendment); paid session pending, ZPP-87:
+Passed in the kind rehearsal (see the amendment) and in the paid session on dev EKS, 2026-12-14 (ZPP-87; scripts `scripts/aws-session/zpp-87/`, runbook `docs/runbooks/argocd-dev-session.md`; 43 minutes, everything destroyed):
 
 - The vendored manifest matches its recorded SHA-256, and every Argo CD image is pinned by digest.
 - No `argocd-server` Deployment or Service exists, and no `argocd-initial-admin-secret`.
@@ -117,6 +117,8 @@ Kind rehearsal passed (see the amendment); paid session pending, ZPP-87:
 - The root Application creates only the inventory Application; the inventory Application syncs Healthy, with the migration hook completing before the Deployment is created.
 - A manual change to the inventory Deployment is reverted by self-heal.
 - The read-only deploy key is removed at the end of the session, and none is left.
+
+Results on EKS: the core install ran with no API server, UI, ApplicationSet controller or admin secret, in a namespace enforcing Pod Security restricted; `root-dev` read zen-gitops over SSH with the read-only key and created only `inventory-dev`; the migration Job completed 5 seconds before the Deployment was created, both running the image digest pinned in zen-gitops, and Flyway applied the migrations as the schema owner; self-heal reverted a manual scale to 0; an Application aimed at `kube-system` and one from another repository were each refused for their own reason; the deploy key was removed and confirmed gone. The database controls of the ZPP-73 session held under Argo CD (per-service IAM roles and database logins, runtime privileges, TLS, smoke test, Pod Security). One unrelated finding in the session's database setup step (the admin's temporary grant made it IAM-only on RDS) was recovered in the session and is tracked in ZPP-89.
 
 ## Control mapping (mapped, not certified)
 

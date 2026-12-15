@@ -42,4 +42,5 @@ whole session from one network (the EKS endpoint allow-list).
 
 - `root-dev` or `inventory-dev` not Synced: the stage prints the Application conditions (masked). A repository error means the deploy key or repository secret; a project error means a manifest outside `zen-pharma-dev`. Fix in a zen-gitops pull request, never by hand in the cluster (self-heal would revert it).
 - The migration Job fails: the sync stops before wave 0, so no Deployment is created. Read the masked Job log, fix in a pull request, then let Argo CD retry.
+- S3 stops and the admin password is then refused (`PAM authentication failed`): the admin's temporary grant of the schema owner role made it IAM-only on RDS (ZPP-89; `INHERIT FALSE` does not prevent it). Do not rerun S3. Run `S3-recover.sh` (one IAM token login as the admin, REVOKE, password login proven again), then `S3-finish.sh` (finishes S3 from the database's actual state, with the same checks). Both were used on 2026-12-14.
 - A deploy key is left after S9: delete it in the zen-gitops settings (Deploy keys), then rerun S9 until every leftover check passes.
