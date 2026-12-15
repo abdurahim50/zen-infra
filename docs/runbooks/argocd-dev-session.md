@@ -1,0 +1,46 @@
+# Runbook: Argo CD deploys inventory to dev EKS (ZPP-87)
+
+One paid session: deploy dev, install Argo CD core from zen-gitops, let it
+deploy inventory (migration Job first, then the Deployment), prove the
+database and GitOps controls, collect masked evidence, destroy, and remove the
+deploy key. Decision: ADR-007 and its amendment. Scripts:
+`scripts/aws-session/zpp-87/` (the SQL and output checks are those of
+`zpp-73/`). Masking rules: `scripts/aws-session/README.md`.
+
+## Before the session (free)
+
+- `~/zpp-proof/zpp87/local.env` holds `EXPECTED_ACCOUNT_ID=...` (`chmod 600`).
+- `~/zpp-proof/zpp87/image.env` holds `INVENTORY_DIGEST`, equal to the digest in the zen-gitops dev overlay (S0 checks).
+- `~/zpp-proof/images.env` and `~/zpp-proof/global-bundle.pem` from the ZPP-70 preparation.
+- zen-infra main contains 66fb9c5; zen-gitops is checked out at `origin/main` (contains eccb5d7), clean.
+- `gh` is signed in with admin rights on zen-gitops (deploy keys) and the repository has no deploy key.
+- The kind rehearsal (`zen-gitops/scripts/rehearse-argocd-kind.sh`) passed on the zen-gitops commit in use.
+
+## Stop rule
+
+Stop when a step is not understood within 15 minutes, or 2 h 30 after S1:
+run `S9-destroy.sh`. Every stage stops on the first unexpected result. Run the
+whole session from one network (the EKS endpoint allow-list).
+
+## Stages
+
+| Stage | Proves | Paid |
+|---|---|---|
+| `S0-preflight.sh` | Identity; tools; images and CA pinned; repositories at merged commits, zen-gitops at `origin/main`; the dev overlay pins the image in `image.env`; the image verifies (signature and SBOM attestation, inventory-ci on main); deploy keys manageable and none present; nothing running | No |
+| `CONFIRM_HOME_NETWORK=yes S1-deploy.sh` | Local preview: dev 61 to add, shared no changes; endpoint allow-list set; rejected run re-run to the approval gate | Starts |
+| `S1b-wait.sh` | Applied plan equals the preview | Yes |
+| `S2-connect.sh` | Exactly two Pod Identity associations; capacity above the threshold set beforehand, Argo CD core included (largest pod fits one node; 1250m CPU and 2560Mi free in total) | Yes |
+| `S3-users.sh` | `svc_inventory` and `svc_inventory_migrate` LOGIN with `rds_iam`, no password; schema owned by the migration user; the admin never inherits `rds_iam` (ZPP-86) and the grant is revoked | Yes |
+| `S4-argocd.sh` | Argo CD core from the vendored, pinned install: no API server or UI, no ApplicationSet controller, no admin secret, `argocd` enforces restricted; a read-only deploy key (private key only in the cluster); bootstrap ConfigMaps from Terraform outputs and the pinned CA; `root-dev` Synced and Healthy, creating exactly `inventory-dev`; service accounts created (wave -2) | Yes |
+| `S5-credentials.sh` | Each service account gets its own role with no API token mounted; default gets none; each can log in only as its own database user | Yes |
+| `S6-sync.sh` | `inventory-dev` Synced and Healthy; Job and Deployment run the pinned digest; the migration Job (Sync hook, wave -1) completed before the Deployment was created; Flyway applied the migrations; every table owned by the migration user | Yes |
+| `S7-run.sh` | Deployment tracked by Argo CD, hardening as admitted; runtime user refused DDL and DELETE (42501); smoke test; the pool's sessions are `svc_inventory` over TLS; privileged pod refused; self-heal reverts a manual scale to 0; the AppProject refuses a wrong namespace and a wrong repository, each for its own reason | Yes |
+| `S8-evidence.sh` | Argo CD Applications and pods recorded; masked evidence with no account ID, host, registry or IP | Yes |
+| `S9-destroy.sh` | Deploy key removed first (a GitHub error never blocks the destroy); destroy 61; no cluster, instance, secret, NAT gateway, Elastic IP, pod role or `zpp87-session` deploy key left | Ends |
+
+## If something goes wrong
+
+- `root-dev` or `inventory-dev` not Synced: the stage prints the Application conditions (masked). A repository error means the deploy key or repository secret; a project error means a manifest outside `zen-pharma-dev`. Fix in a zen-gitops pull request, never by hand in the cluster (self-heal would revert it).
+- The migration Job fails: the sync stops before wave 0, so no Deployment is created. Read the masked Job log, fix in a pull request, then let Argo CD retry.
+- S3 stops and the admin password is then refused (`PAM authentication failed`): the admin's temporary grant of the schema owner role made it IAM-only on RDS (ZPP-89; `INHERIT FALSE` does not prevent it). Do not rerun S3. Run `S3-recover.sh` (one IAM token login as the admin, REVOKE, password login proven again), then `S3-finish.sh` (finishes S3 from the database's actual state, with the same checks). Both were used on 2026-12-14.
+- A deploy key is left after S9: delete it in the zen-gitops settings (Deploy keys), then rerun S9 until every leftover check passes.
