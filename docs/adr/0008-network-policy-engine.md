@@ -29,8 +29,10 @@ Constraints: the cluster already runs the managed `vpc-cni` add-on at v1.22.4 on
 
 ## Consequences
 
-- **Accepted risk (standard mode):** for the first moments of a pod's life its traffic is not yet restricted. Mitigations: the policies are in place before the pods start (wave -2), the app has no ingress path from outside the cluster, and the nodes block IMDS. Revisit strict mode with the prod design.
+- **Accepted risk (standard mode):** for the first moments of a pod's life its traffic is not yet restricted. Mitigations: the policies are in place before the pods start (wave -2), the app has no ingress path from outside the cluster, and the nodes limit IMDS to one hop. Revisit strict mode with the prod design.
+  - **Measured on EKS, 2026-12-15:** from a new pod, TCP to the internet and to the instance metadata service opened at start; 45 seconds later both were dropped. The window is real and reaches IMDS by TCP; whether an IMDSv2 token reply reaches a pod in it was not tested. Closing it before prod (strict mode, token test) is ZPP-91.
 - Enforcement adds the network policy agent to the `aws-node` DaemonSet on existing nodes: no new cost.
+- The agent runs as the `aws-eks-nodeagent` container in the `aws-node` DaemonSet, with `--enable-network-policy=true` when the setting is on (seen on EKS 1.37, vpc-cni v1.22.4).
 - AWS documents limits for the agent (supported node types and kernels, among others); re-read them before any change of node type.
 - Argo CD's own namespace is not yet covered: ZPP-90.
 
@@ -38,7 +40,7 @@ Constraints: the cluster already runs the managed `vpc-cni` add-on at v1.22.4 on
 
 - CI (zen-gitops): `ci/check-netpol.py` on every chart render: one real default-deny, no allow rule without peers or ports, ipBlocks private or the Pod Identity agent; negative tests for each.
 - kind rehearsal (zen-gitops, 22/22 on 2026-12-15): from a restricted test pod in the inventory namespace the database answers, another namespace's service and the internet are blocked.
-- EKS session (pending, ZPP-39): the inventory pods start and pass their probes under the policies; the IAM database login works; a test pod cannot reach the internet, another namespace or the instance metadata service.
+- EKS session (2026-12-15, ZPP-39): the inventory pods start and pass their probes under the policies; the IAM database login works; after the policies apply, a test pod cannot reach the internet, another namespace or the instance metadata service; a control pod with no policy reaches all three. See `docs/runbooks/netpol-dev-session.md`.
 
 ## Sources
 
