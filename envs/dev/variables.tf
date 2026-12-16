@@ -35,3 +35,14 @@ variable "eks_public_access_cidrs" {
   type        = list(string)
   sensitive   = true
 }
+
+variable "network_policy_enforcing_mode" {
+  description = "VPC CNI network policy mode for this run: \"standard\" (default; every push to main) or \"strict\" (only from the workflow_dispatch input of terraform-deploy, once the platform policies are in place). See ADR-008."
+  type        = string
+  default     = "standard"
+
+  validation {
+    condition     = contains(["standard", "strict"], var.network_policy_enforcing_mode)
+    error_message = "network_policy_enforcing_mode must be \"standard\" or \"strict\"."
+  }
+}

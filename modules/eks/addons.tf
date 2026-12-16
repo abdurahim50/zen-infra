@@ -10,8 +10,11 @@
 # - coredns is a Deployment; it needs nodes to run on, so it comes after.
 #
 # vpc-cni enforces Kubernetes NetworkPolicies (ADR-008, ZPP-39): its network
-# policy agent runs in the aws-node DaemonSet. Standard mode: a new pod is
-# allowed all traffic until its policies are applied (accepted in ADR-008).
+# policy agent runs in the aws-node DaemonSet. network_policy_enforcing_mode:
+# "standard" (a new pod is allowed all traffic until its policies apply) or
+# "strict" (a new pod starts denied). Strict also denies CoreDNS until its
+# policies exist, so a cluster is created in standard and switched to strict
+# once the platform policies are in place (ADR-008 amendment, ZPP-91).
 # -----------------------------------------------------------------------------
 
 locals {
@@ -19,7 +22,10 @@ locals {
 
   # Add-on configuration values (JSON); only vpc-cni has any.
   addon_configuration = {
-    vpc-cni = jsonencode({ enableNetworkPolicy = "true" })
+    vpc-cni = jsonencode({
+      enableNetworkPolicy = "true"
+      env                 = { NETWORK_POLICY_ENFORCING_MODE = var.network_policy_enforcing_mode }
+    })
   }
 }
 

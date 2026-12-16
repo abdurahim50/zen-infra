@@ -41,6 +41,14 @@ module "eks" {
   private_subnet_ids = module.vpc.private_subnet_ids
 
   public_access_cidrs = var.eks_public_access_cidrs
+
+  # Outside the VPC (10.10.0.0/16); the kubernetes Service is 172.20.0.1,
+  # named by the zen-gitops platform policies (ZPP-90, ZPP-91).
+  service_ipv4_cidr = "172.20.0.0/16"
+
+  # "standard" unless a manual run of terraform-deploy asks for "strict"
+  # (workflow_dispatch input): main never holds strict (ADR-008 amendment).
+  network_policy_enforcing_mode = var.network_policy_enforcing_mode
   # one() fails the plan if the lookup finds no role or more than one.
   admin_role_arn = one(data.aws_iam_roles.sso_admin.arns)
 
