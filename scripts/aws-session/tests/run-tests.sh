@@ -30,8 +30,15 @@ step "test-keys fails when every helper accepts everything (exactly 11 of 15)"
 out=$(KEYS_NOOP=1 bash "$here/test-keys.sh"); rc=$?
 if [ "$rc" -eq 1 ] && grep -qx 'test-keys: 11 of 15 failed' <<< "$out"; then ok "no-op helpers caught (11 of 15)"; else bad "no-op helpers: rc=$rc (want 1, 11 of 15 failed)"; fi
 
+step "network reach script and check (ZPP-39)"
+if bash "$here/test-netpol.sh"; then ok "test-netpol"; else bad "test-netpol"; fi
+
+step "test-netpol fails when the script and check accept everything (exactly 9 of 11)"
+out=$(NETPOL_NOOP=1 bash "$here/test-netpol.sh"); rc=$?
+if [ "$rc" -eq 1 ] && grep -qx 'test-netpol: 9 of 11 failed' <<< "$out"; then ok "no-op reach caught (9 of 11)"; else bad "no-op reach: rc=$rc (want 1, 9 of 11 failed)"; fi
+
 step "no unmasked output in the session scripts"
-if bash "$here/check-raw-output.sh" "$root/lib" "$root/zpp-70" "$root/zpp-73" "$root/zpp-87" "$root/zpp-88"; then ok "raw-output clean"; else bad "raw-output"; fi
+if bash "$here/check-raw-output.sh" "$root/lib" "$root/zpp-70" "$root/zpp-73" "$root/zpp-87" "$root/zpp-88" "$root/zpp-39"; then ok "raw-output clean"; else bad "raw-output"; fi
 
 step "raw-output check fails on its fixture (exactly 3 findings)"
 out=$(bash "$here/check-raw-output.sh" "$here/fixtures/raw-output.sh"); rc=$?
@@ -39,7 +46,7 @@ n=$(printf '%s\n' "$out" | grep -c 'output shown without mask')
 if [ "$rc" -eq 1 ] && [ "$n" -eq 3 ]; then ok "fixture flagged ($n)"; else bad "fixture: rc=$rc findings=$n (want rc=1, 3)"; fi
 
 step "no identifiers in the scripts (tests excluded: they hold fake values on purpose)"
-if bash "$here/check-identifiers.sh" "$root/lib" "$root/zpp-70" "$root/zpp-73" "$root/zpp-87" "$root/zpp-88" "$root/README.md"; then ok "identifiers clean"; else bad "identifiers"; fi
+if bash "$here/check-identifiers.sh" "$root/lib" "$root/zpp-70" "$root/zpp-73" "$root/zpp-87" "$root/zpp-88" "$root/zpp-39" "$root/README.md"; then ok "identifiers clean"; else bad "identifiers"; fi
 
 step "identifier check fails on its fixture (exactly 5 findings)"
 out=$(bash "$here/check-identifiers.sh" "$here/fixtures/identifiers.txt"); rc=$?
