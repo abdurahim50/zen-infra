@@ -8,10 +8,19 @@
 # - vpc-cni, kube-proxy and eks-pod-identity-agent are DaemonSets; they are
 #   created before the nodes so a node is Ready as soon as it joins.
 # - coredns is a Deployment; it needs nodes to run on, so it comes after.
+#
+# vpc-cni enforces Kubernetes NetworkPolicies (ADR-008, ZPP-39): its network
+# policy agent runs in the aws-node DaemonSet. Standard mode: a new pod is
+# allowed all traffic until its policies are applied (accepted in ADR-008).
 # -----------------------------------------------------------------------------
 
 locals {
   addons_before_nodes = toset(["vpc-cni", "kube-proxy", "eks-pod-identity-agent"])
+
+  # Add-on configuration values (JSON); only vpc-cni has any.
+  addon_configuration = {
+    vpc-cni = jsonencode({ enableNetworkPolicy = "true" })
+  }
 }
 
 resource "aws_eks_addon" "before_nodes" {
@@ -20,6 +29,8 @@ resource "aws_eks_addon" "before_nodes" {
   cluster_name  = aws_eks_cluster.this.name
   addon_name    = each.key
   addon_version = var.addon_versions[each.key]
+
+  configuration_values = lookup(local.addon_configuration, each.key, null)
 
   # Terraform owns the configuration; no manual edits survive an apply.
   resolve_conflicts_on_create = "OVERWRITE"
