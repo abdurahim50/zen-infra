@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# S0: pre-flight before any paid step. Creates nothing in AWS. Checks the
+# identity, tools, pinned images and CA bundle, the repositories at their
+# merged commits, and that the image to deploy is signed by inventory-ci on main.
+# shellcheck source=lib.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib.sh"
+
+echo "== identity"
+check_identity || stop "wrong or unknown AWS identity (EXPECTED_ACCOUNT_ID in $P/local.env; aws sso login --profile zpp-admin)"
+
+echo "== tools"
+for t in aws terraform kubectl gh jq curl sha256sum git python3 docker; do command -v "$t" > /dev/null || stop "$t not installed"; done
+kubectl version --client -o json | jq -er '.clientVersion.minor | test("^3[6-8]")' > /dev/null || stop "kubectl must be within one minor of Kubernetes 1.37"
+pass "tools found; kubectl within one minor of 1.37"
+
+echo "== pinned images and CA bundle (from the ZPP-70 preparation)"
+# shellcheck source=/dev/null
+. "$HOME/zpp-proof/images.env" || stop "$HOME/zpp-proof/images.env missing"
+[[ ${PG_IMAGE:-} == *@sha256:* && ${AWSCLI_IMAGE:-} == *@sha256:* ]] || stop "PG_IMAGE and AWSCLI_IMAGE must be pinned by digest"
+# S7's network tests run reach.sh in PG_IMAGE: prove here, for free, that the
+# image has what it needs (busybox nc with -z and -w, date +%s), and that the
+# script reports a refused port as "error", never "timeout".
+d=$(dirname "$0"); reach=$(cd "$d" && pwd)/reach.sh
+out=$(docker run --rm --network none -v "$reach:/reach.sh:ro" --entrypoint sh "$PG_IMAGE" -c \
+  'command -v nc > /dev/null || { echo no-nc; exit 0; }; sh /reach.sh closed:localhost:1' < /dev/null 2>&1) || stop "cannot run PG_IMAGE locally (docker)"
+[ "$out" = "closed=error" ] || { say "$out"; stop "PG_IMAGE cannot run reach.sh (busybox nc needed); S7 would fail"; }
+B="$HOME/zpp-proof/global-bundle.pem"
+[ "$(grep -c 'BEGIN CERTIFICATE' "$B" 2>/dev/null)" -gt 0 ] || stop "RDS CA bundle missing or empty: $B"
+sha=$(sha256sum "$B" | cut -d' ' -f1)
+if [ -s "$HOME/zpp-proof/global-bundle.sha256" ]; then
+  [ "$sha" = "$(cat "$HOME/zpp-proof/global-bundle.sha256")" ] || stop "RDS CA bundle changed since it was pinned"
+else echo "$sha" > "$HOME/zpp-proof/global-bundle.sha256"; echo "  CA bundle pinned now: ${sha:0:12}"; fi
+save CA_SHA "$sha"
+pass "images pinned by digest; CA bundle ${sha:0:12} matches its pin; PG_IMAGE runs reach.sh (refused port = error)"
+
+echo "== repositories at their merged commits"
+for r in "$INFRA:$INFRA_COMMIT" "$GITOPS:$GITOPS_COMMIT"; do
+  d=${r%%:*}; c=${r##*:}
+  git -C "$d" fetch -q origin < /dev/null || stop "fetch $(basename "$d")"
+  git -C "$d" merge-base --is-ancestor "$c" origin/main || stop "$(basename "$d") main does not contain $c"
+  [ -z "$(git -C "$d" status --porcelain)" ] || stop "$(basename "$d") has local changes"
+done
+[ "$(git -C "$GITOPS" rev-parse HEAD)" = "$(git -C "$GITOPS" rev-parse origin/main)" ] \
+  || stop "zen-gitops is not checked out at origin/main: the bootstrap files must match what Argo CD deploys"
+pass "zen-infra and zen-gitops contain $INFRA_COMMIT and $GITOPS_COMMIT; zen-gitops at origin/main"
+echo "== GitHub: deploy keys on zen-gitops"
+keys=$(key_ids "") || stop "cannot list deploy keys on $GITOPS_REPO (gh auth, admin rights?)"
+[ -z "$keys" ] || stop "$GITOPS_REPO already has $(grep -c . <<< "$keys") deploy key(s): remove leftovers first"
+pass "deploy keys can be managed; none on $GITOPS_REPO"
+
+echo "== the image to deploy: signed and attested by inventory-ci on main"
+# shellcheck source=/dev/null
+. "$P/image.env" || stop "$P/image.env missing (written when backend #41 published)"
+[[ ${INVENTORY_DIGEST:-} =~ ^sha256:[0-9a-f]{64}$ ]] || stop "INVENTORY_DIGEST missing"
+grep -qx "  digest: $INVENTORY_DIGEST" "$GITOPS/envs/dev/inventory.yaml" \
+  || stop "zen-gitops envs/dev/inventory.yaml does not pin the image in $P/image.env"
+grep -qx '    path: charts/zen-service' "$GITOPS/argocd/dev/inventory.yaml" || stop "inventory-dev does not render the chart (ZPP-88 PR B)"
+grep -q '^  name: default-deny-all$' "$GITOPS/charts/zen-service/templates/networkpolicy.yaml" || stop "the chart has no default-deny NetworkPolicy (ZPP-39 step 1)"
+grep -qx '  databaseCidrs:' "$GITOPS/envs/dev/inventory.yaml" || stop "envs/dev/inventory.yaml has no network.databaseCidrs (ZPP-39 step 1)"
+acct=$(aws sts get-caller-identity --query Account --output text) || stop "sts"
+reg="$acct.dkr.ecr.$AWS_REGION.amazonaws.com"; unset acct
+C=$("$BACKEND/security/publish/install-cosign.sh" "$HOME/zpp-proof/cosign-v3.1.4" < /dev/null | tail -1) || stop "cosign install or verify failed"
+aws ecr get-login-password < /dev/null | docker login --username AWS --password-stdin "$reg" > /dev/null 2>&1 || stop "ECR login"
+id="https://github.com/abdurahim50/zen-pharma-backend/.github/workflows/inventory-ci.yml@refs/heads/main"
+ref="$reg/zen-pharma/inventory-service@$INVENTORY_DIGEST"
+"$C" verify --certificate-identity "$id" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref" > "$EV/00-verify.log" 2>&1 \
+  && "$C" verify-attestation --type cyclonedx --certificate-identity "$id" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref" > "$EV/00-attest.log" 2>&1
+s=$?; docker logout "$reg" > /dev/null 2>&1; unset reg ref
+[ "$s" -eq 0 ] || stop "image ${INVENTORY_DIGEST:7:12} does not verify for inventory-ci on main"
+pass "image ${INVENTORY_DIGEST:7:12}: signature and SBOM attestation verify"
+
+echo "== nothing paid is running"
+c=$(aws eks list-clusters --query 'length(clusters)' --output text) || stop "aws eks list-clusters failed"
+r=$(aws rds describe-db-instances --query 'length(DBInstances)' --output text) || stop "aws rds describe-db-instances failed"
+[ "$c" = 0 ] && [ "$r" = 0 ] || stop "EKS or RDS already running (eks=$c rds=$r)"
+pass "no EKS cluster or RDS instance running"
+echo "Next: CONFIRM_HOME_NETWORK=yes bash S1-deploy.sh"
