@@ -80,6 +80,12 @@ resource "aws_eks_cluster" "this" {
     public_access_cidrs     = var.public_access_cidrs
   }
 
+  # Pinned, not left to EKS, so the kubernetes Service address is known to
+  # the NetworkPolicy rules that allow the API server (ZPP-91).
+  kubernetes_network_config {
+    service_ipv4_cidr = var.service_ipv4_cidr
+  }
+
   encryption_config {
     resources = ["secrets"]
     provider {

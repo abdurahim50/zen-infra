@@ -7,6 +7,9 @@
 # Merge to main: each apply job waits for approval in the "dev" GitHub
 # environment, then plans and applies that exact saved plan with
 # zen-infra-apply. Both roles are assumed through OIDC; no AWS keys exist.
+# Manual run (workflow_dispatch, main only): envs/dev alone, with one input,
+# network_policy_mode (standard or strict), behind the same approval. A push
+# always applies standard, so main never holds strict (ADR-008, ZPP-91).
 #
 # The pipeline never runs bootstrap: that stack defines the pipeline's own
 # permissions and is applied by a human (ADR-002).
@@ -32,6 +35,14 @@
         - "shared/**"
         - "modules/**"
         - ".github/workflows/terraform-deploy.yml"
+    workflow_dispatch:
+      inputs:
+        network_policy_mode:
+          description: VPC CNI network policy mode for envs/dev (ADR-008)
+          type: choice
+          options: [standard, strict]
+          default: standard
+          required: true
 
   permissions: {}
 
@@ -146,12 +157,15 @@
 
     apply:
       name: apply (${{ matrix.stack }})
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      if: >-
+        github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       runs-on: ubuntu-24.04
       strategy:
         fail-fast: false
         matrix:
-          stack: [shared, envs/dev]
+          # A manual run changes only envs/dev.
+          stack: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["envs/dev"]') || fromJSON('["shared", "envs/dev"]') }}
       concurrency:
         group: terraform-${{ matrix.stack }}
         cancel-in-progress: false
@@ -165,6 +179,9 @@
         id-token: write
       env:
         STACK: ${{ matrix.stack }}
+        # Passed as an environment value, never into a shell line. The input is
+        # a fixed choice and envs/dev validates it again; a push gets standard.
+        TF_VAR_network_policy_enforcing_mode: ${{ github.event_name == 'workflow_dispatch' && inputs.network_policy_mode || 'standard' }}
       steps:
         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
           with:

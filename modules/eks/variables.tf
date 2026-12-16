@@ -100,6 +100,27 @@ variable "node_disk_size_gb" {
   default     = 20
 }
 
+variable "network_policy_enforcing_mode" {
+  description = "VPC CNI network policy mode: \"standard\" (a new pod is allowed all traffic until its policies apply) or \"strict\" (a new pod starts denied; every flow, CoreDNS included, needs a policy). See ADR-008."
+  type        = string
+  default     = "standard"
+
+  validation {
+    condition     = contains(["standard", "strict"], var.network_policy_enforcing_mode)
+    error_message = "network_policy_enforcing_mode must be \"standard\" or \"strict\"."
+  }
+}
+
+variable "service_ipv4_cidr" {
+  description = "CIDR for Kubernetes Service addresses, e.g. \"172.20.0.0/16\". Pinned so NetworkPolicy rules can name the kubernetes Service address (the first host). Changing it replaces the cluster."
+  type        = string
+
+  validation {
+    condition     = can(cidrhost(var.service_ipv4_cidr, 1)) && can(regex("^[0-9.]+/(1[2-9]|2[0-4])$", var.service_ipv4_cidr))
+    error_message = "service_ipv4_cidr must be an IPv4 CIDR between /12 and /24."
+  }
+}
+
 variable "addon_versions" {
   description = "Pinned version of each managed add-on, e.g. { vpc-cni = \"v1.x.y-eksbuild.1\" }. Look them up with aws eks describe-addon-versions for the cluster's Kubernetes version."
   type        = map(string)
