@@ -32,7 +32,7 @@ aws eks describe-addon --cluster-name "$CLUSTER" --addon-name vpc-cni --query 'a
 jq -e '.enableNetworkPolicy == "true"' "$EV/02-vpc-cni-config.json" > /dev/null 2>&1 || { show "$EV/02-vpc-cni-config.json"; stop "vpc-cni add-on configuration does not set enableNetworkPolicy to \"true\""; }
 kubectl -n kube-system rollout status ds/aws-node --timeout=300s > /dev/null 2>&1 || stop "aws-node DaemonSet not rolled out"
 kubectl -n kube-system get ds aws-node -o json > "$EV/02-aws-node.json" || stop "read aws-node"
-agent=$(jq -r '.spec.template.spec.containers[] | select(.name == "aws-network-policy-agent") | .args // [] | join(" ")' "$EV/02-aws-node.json")
+agent=$(jq -r '.spec.template.spec.containers[] | select(.name == "aws-eks-nodeagent") | .args // [] | join(" ")' "$EV/02-aws-node.json")
 if ! grep -qE '(^| )--enable-network-policy=true( |$)' <<< "$agent"; then
   jq -r '.spec.template.spec.containers[] | "\(.name): \(.args // [] | join(" "))"' "$EV/02-aws-node.json" | mask
   stop "the aws-node network policy agent is not running with --enable-network-policy=true"

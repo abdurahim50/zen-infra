@@ -70,7 +70,12 @@ kubectl -n dbadmin exec -i dbadmin -- sh -s "$T_DB" "$T_NET" "$T_NS" < "$(dirnam
 show "$EV/07-reach-control.txt"
 why=$(check_reach "$EV/07-reach-control.txt" "db=open internet=open other-ns=open") || stop "control: $why (the targets must answer from a namespace with no policy)"
 pass "control (no policy): database, internet and Argo CD metrics all answer"
-# 2. Inventory: a pod with no probe label, so only the chart's policies apply.
+# 2. Inventory: a NEW pod with no probe label, so only the chart's policies
+#    apply. Standard mode (ADR-008) leaves a new pod unrestricted until the
+#    agent applies its policies: on Dec 15 the internet and IMDS answered at
+#    start and were dropped 45 s later (S7b-window.sh, ZPP-91). So reach.sh
+#    runs at once (T0, recorded: the window) and again after 45 s (T45, the
+#    result that must match).
 kubectl -n inventory delete pod netpol-test --ignore-not-found --wait=true > /dev/null
 kubectl apply -f - > /dev/null <<YAML || stop "netpol-test pod"
 apiVersion: v1
@@ -84,17 +89,26 @@ spec:
   containers:
   - name: reach
     image: ${PG_IMAGE}
-    command: ["sh", "/scripts/reach.sh", "$T_DB", "$T_PODID", "$T_NET", "$T_IMDS", "$T_NS"]
+    command: ["sh", "-c", "echo T0; sh /scripts/reach.sh \"\$@\"; sleep 45; echo T45; sh /scripts/reach.sh \"\$@\"", "reach", "$T_DB", "$T_PODID", "$T_NET", "$T_IMDS", "$T_NS"]
     securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ["ALL"]}}
     volumeMounts: [{name: scripts, mountPath: /scripts, readOnly: true}]
 YAML
-[ "$(wait_done netpol-test 120)" = Succeeded ] || { kubectl -n inventory describe pod netpol-test 2>&1 | tail -15 | mask; stop "netpol-test did not finish"; }
+[ "$(wait_done netpol-test 180)" = Succeeded ] || { kubectl -n inventory describe pod netpol-test 2>&1 | tail -15 | mask; stop "netpol-test did not finish"; }
 kubectl -n inventory logs netpol-test > "$EV/07-reach-inventory.txt" 2>&1
-show "$EV/07-reach-inventory.txt"
+kubectl -n inventory get policyendpoints -o yaml > "$EV/07-policyendpoints.yaml" 2>&1
 kubectl -n inventory delete pod netpol-test --wait=false > /dev/null 2>&1
-why=$(check_reach "$EV/07-reach-inventory.txt" "db=open pod-identity=open internet=timeout imds=timeout other-ns=timeout") \
-  || stop "inventory: $why (record it on ZPP-39; do not change the policies by hand)"
-pass "inventory: database and Pod Identity agent open; internet, instance metadata and another namespace dropped (timeout, not error)"
+show "$EV/07-reach-inventory.txt"
+awk '/^T0$/{f=1; next} /^T45$/{f=0} f' "$EV/07-reach-inventory.txt" > "$EV/07-reach-t0.txt"
+awk '/^T45$/{f=1; next} f' "$EV/07-reach-inventory.txt" > "$EV/07-reach-t45.txt"
+want="db=open pod-identity=open internet=timeout imds=timeout other-ns=timeout"
+why=$(check_reach "$EV/07-reach-t45.txt" "$want") \
+  || stop "inventory after 45 s: $why (enforcement missing for that flow: record it on ZPP-39; do not change the policies by hand)"
+pass "inventory after 45 s: database and Pod Identity agent open; internet, instance metadata and another namespace dropped (timeout, not error)"
+if check_reach "$EV/07-reach-t0.txt" "$want" > /dev/null; then
+  pass "inventory at start: already enforced (no start-up window seen)"
+else
+  say "MEASURED  start-up window (ADR-008, ZPP-91): at start $(paste -sd' ' "$EV/07-reach-t0.txt")"
+fi
 
 echo "== Pod Security refuses a privileged pod"
 out=$(kubectl -n inventory run psa-probe --image="${PG_IMAGE}" --restart=Never \
