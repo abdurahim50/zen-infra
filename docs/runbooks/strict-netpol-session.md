@@ -1,0 +1,96 @@
+# Runbook: strict network policy mode on dev EKS (ZPP-91, ZPP-90)
+
+One paid session, as the ZPP-39 session (`netpol-dev-session.md`), with four
+new things to prove on EKS:
+
+1. Strict mode closes the start-up window ADR-008 recorded: a new pod gets no
+   egress before its policies apply (T0), not only after them (T45).
+2. The platform policies work under strict: CoreDNS (zen-gitops
+   `platform/kube-system` and `platform/kube-system-env/dev`) and Argo CD
+   (`platform/argocd-env/dev`, ZPP-90), with the Argo CD sync still healthy.
+3. A pod in `argocd` with none of Argo CD's labels gets DNS only: no internet,
+   no GitHub SSH, no API server, no IMDS (the EKS proof for ZPP-90).
+4. IMDS is closed by each layer alone: by policy (strict, T0 and T45) and, where
+   a policy allows the path, by the hop limit (no IMDSv2 token reaches a pod).
+
+Scripts: `scripts/aws-session/zpp-91/` (built from `zpp-39/`; SQL and output
+checks from `zpp-73/`, deploy-key helpers from `zpp-87/keys.sh`). Masking
+rules: `scripts/aws-session/README.md`.
+
+## How strict mode is switched on
+
+Mode is a Terraform variable (`network_policy_enforcing_mode`, default
+`standard`). The session deploys in standard mode as every push does, installs
+the platform policies, then `S4c-strict.sh` starts a manual run of
+terraform-deploy on main with `network_policy_mode=strict`. That run needs the
+same environment approval as any apply. Its plan must be exactly
+`0 to add, 1 to change, 0 to destroy`: the vpc-cni add-on, in place. The
+order matters: strict mode denies a pod everything until a policy allows it,
+so CoreDNS and Argo CD must have their policies before the switch.
+
+A later push to main applies standard again (ADR-008 amendment). That is the
+intended default until ZPP-91 closes.
+
+## How the network is tested
+
+`reach.sh` and `check_reach` as in ZPP-39 (`open`, `timeout`, `error`; an
+`error` is never read as blocked). Each test pod is new and has a name with a
+unique prefix: the VPC CNI identifies a standalone pod by its name up to the
+last hyphen.
+
+1. **Control** (`ctlprobe`, in `dbadmin`, label `zen-pharma.io/control=true`):
+   a session policy allows it everything. After 30 seconds the database, the
+   internet, Argo CD's metrics Service, GitHub SSH and the API server must all
+   answer. Without this, a `timeout` below proves nothing.
+2. **Inventory** (`invprobe`): only the chart's policies apply. At T45: the
+   database and the Pod Identity agent `open`; the internet, IMDS and Argo CD's
+   metrics Service `timeout`. At T0 neither the internet nor IMDS may be
+   `open` (on Dec 15, in standard mode, both were).
+3. **Argo CD** (`argoprobe`, in `argocd`): at T45 the internet, GitHub SSH,
+   the API server and IMDS must all `timeout`.
+4. **IMDS hop limit** (`imdsprobe`, in the session namespace `imdscheck`,
+   whose only policy allows TCP 80 to IMDS): a GET without a token must return
+   401 (the path is open), and the token request must return no token.
+
+## Before the session (free)
+
+- `~/zpp-proof/zpp91/local.env` and `~/zpp-proof/zpp91/image.env`: copy both from `~/zpp-proof/zpp39/`.
+- `~/zpp-proof/images.env` and `~/zpp-proof/global-bundle.pem` from the ZPP-70 preparation; `AWSCLI_IMAGE` must contain curl (S0 checks).
+- zen-infra main contains the ZPP-91 part A merge; `lib.sh` names that commit (`INFRA_COMMIT`) and its kept deploy run (`RERUN_ID`).
+- zen-gitops at `origin/main`, clean, containing the commit `lib.sh` names as `GITOPS_COMMIT` (the kind ingress-only change). S0 refuses a placeholder.
+- The kind rehearsal passed on that zen-gitops commit.
+- `gh` signed in with admin rights on zen-gitops; the repository has no deploy key.
+- Run from a worktree of zen-infra main.
+
+## Stop rule
+
+Stop when a step is not understood within 15 minutes, or 2 h 30 after S1:
+run `S9-destroy.sh`. Every stage stops on the first unexpected result. Run the
+whole session from one network (the EKS endpoint allow-list). Budget about
+50 minutes.
+
+## Stages
+
+| Stage | Proves | Paid |
+|---|---|---|
+| `S0-preflight.sh` | As ZPP-39, plus: `GITOPS_COMMIT` pinned; the dev service CIDR read from `envs/dev/main.tf` and both dev platform policies name its first host as the API server; `AWSCLI_IMAGE` has curl | No |
+| `CONFIRM_HOME_NETWORK=yes S1-deploy.sh` | As ZPP-39, plus the preview shows `NETWORK_POLICY_ENFORCING_MODE = "standard"` and the pinned service CIDR | Starts |
+| `S1b-wait.sh` | Applied plan equals the preview | Yes |
+| `S2-connect.sh` | As ZPP-39, plus: standard mode in the add-on and in every `aws-node` container; the kubernetes Service has the expected address; the two CoreDNS policies installed; a pod resolves an outside name and a Service name | Yes |
+| `S3-users.sh` | As ZPP-39, plus the session policies in `dbadmin` (admin pod: DNS and the database subnets; control pod: anything) | Yes |
+| `S4-argocd.sh` | As ZPP-39, plus Argo CD's nine policies from `platform/argocd-env/dev` | Yes |
+| `S4c-strict.sh` | The approved manual run: one apply job, 1 changed in place; strict in the add-on and every `aws-node` container; CoreDNS restarted; Argo CD Applications Synced and Healthy under strict | Yes |
+| `S5-credentials.sh` | As ZPP-39, now under strict | Yes |
+| `S6-sync.sh` | As ZPP-39 | Yes |
+| `S7-run.sh` | New inventory pods start Ready under strict; the rest of ZPP-39's S7; the four network tests above | Yes |
+| `S8-evidence.sh` | Session namespaces, pods, ConfigMaps and policies removed; PolicyEndpoints recorded; masked evidence clean | Yes |
+| `S9-destroy.sh` | As ZPP-39, with the `zpp91-session` deploy key | Ends |
+
+## If something goes wrong
+
+- S2 DNS check fails: CoreDNS's egress policy does not match this cluster's resolver or API address. Do not switch to strict. Destroy, fix in zen-gitops.
+- S4c plan is not `0 to add, 1 to change, 0 to destroy`: reject the run at the approval gate. Something besides the mode differs between the deployed commit and main.
+- After S4c, an Application is not Healthy within 5 minutes: strict mode blocks a flow it needs. Read the Application's conditions and the PolicyEndpoints; record on ZPP-90 or ZPP-91. To return to standard, start terraform-deploy again with `network_policy_mode=standard` (or push), then continue or destroy.
+- Inventory or Argo CD shows `open` where `timeout` is expected: record it on ZPP-91 (or ZPP-90 for `argoprobe`) with the masked evidence. Never change policies by hand: self-heal reverts them, and the fix belongs in a zen-gitops pull request.
+- `imdsprobe` receives a token: the hop limit does not hold. Record it on ZPP-91 at once, then S8 and S9.
+- The rest as in `netpol-dev-session.md` and `chart-dev-session.md`.
