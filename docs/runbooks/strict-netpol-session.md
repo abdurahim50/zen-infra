@@ -23,8 +23,10 @@ Mode is a Terraform variable (`network_policy_enforcing_mode`, default
 `standard`). The session deploys in standard mode as every push does, installs
 the platform policies, then `S4c-strict.sh` starts a manual run of
 terraform-deploy on main with `network_policy_mode=strict`. That run needs the
-same environment approval as any apply. Its plan must be exactly
-`0 to add, 1 to change, 0 to destroy`: the vpc-cni add-on, in place. The
+same environment approval as any apply. Its plan may change only the vpc-cni
+add-on, in place (plus, until ZPP-95, the known `rds.force_ssl` drift: same
+value, only `apply_method` differs). The job plans after the approval, so
+S4c checks this from the log after the apply (ZPP-94 moves it before). The
 order matters: strict mode denies a pod everything until a policy allows it,
 so CoreDNS and Argo CD must have their policies before the switch.
 
@@ -79,17 +81,38 @@ whole session from one network (the EKS endpoint allow-list). Budget about
 | `S2-connect.sh` | As ZPP-39, plus: standard mode in the add-on and in every `aws-node` container; the kubernetes Service has the expected address; the two CoreDNS policies installed; a pod resolves an outside name and a Service name | Yes |
 | `S3-users.sh` | As ZPP-39, plus the session policies in `dbadmin` (admin pod: DNS and the database subnets; control pod: anything) | Yes |
 | `S4-argocd.sh` | As ZPP-39, plus Argo CD's nine policies from `platform/argocd-env/dev` | Yes |
-| `S4c-strict.sh` | The approved manual run: one apply job, 1 changed in place; strict in the add-on and every `aws-node` container; CoreDNS restarted; Argo CD Applications Synced and Healthy under strict | Yes |
+| `S4c-strict.sh` | The approved manual run: one apply job; its plan checked by `check_strict_plan` (`plan.sh`): the vpc-cni mode change alone, or with the known `rds.force_ssl` drift (ZPP-95), nothing else; strict in the add-on and every `aws-node` container; CoreDNS restarted; Argo CD Applications Synced and Healthy under strict | Yes |
 | `S5-credentials.sh` | As ZPP-39, now under strict | Yes |
 | `S6-sync.sh` | As ZPP-39 | Yes |
 | `S7-run.sh` | New inventory pods start Ready under strict; the rest of ZPP-39's S7; the four network tests above | Yes |
 | `S8-evidence.sh` | Session namespaces, pods, ConfigMaps and policies removed; PolicyEndpoints recorded; masked evidence clean | Yes |
 | `S9-destroy.sh` | As ZPP-39, with the `zpp91-session` deploy key | Ends |
 
+## Session record (2026-12-17)
+
+85 of 150 minutes; 61 destroyed, nothing left. Strict mode proven: at T0 a
+new inventory pod reached only the database and the Pod Identity agent (on
+Dec 15, in standard mode, the internet and IMDS answered at T0). A pod in
+`argocd` with none of Argo CD's labels reached nothing (ZPP-90). With a
+policy allowing the path, IMDS answered 401 and no token reached the pod.
+Two stops, both on our scripts, both fail-closed:
+
+- S2: `PG_IMAGE: unbound variable`. The DNS check ran before anything
+  loaded `images.env` (later stages load it in `need_cluster`). Fixed in the
+  session worktree, S2 rerun; now in S2.
+- S4c: the strict plan had 2 in-place changes, not 1. The second was the RDS
+  parameter group: `rds.force_ssl` removed and re-added with the same value
+  1, only `apply_method` differing (`pending-reboot` as AWS reports it,
+  `immediate` as our code says). No security change, no reboot. Understood
+  within the stop rule and accepted; S4c's post-switch checks ran unchanged
+  from a session-only file. S4c now accepts exactly this pair until ZPP-95
+  fixes the drift. The approver could not see the plan before approving
+  (ZPP-94).
+
 ## If something goes wrong
 
 - S2 DNS check fails: CoreDNS's egress policy does not match this cluster's resolver or API address. Do not switch to strict. Destroy, fix in zen-gitops.
-- S4c plan is not `0 to add, 1 to change, 0 to destroy`: reject the run at the approval gate. Something besides the mode differs between the deployed commit and main.
+- S4c stops on the plan: the apply has already run (the job plans after approval, ZPP-94). Read `04c-apply.log`, record it on ZPP-91, then decide: S9, or back to standard with another manual run.
 - After S4c, an Application is not Healthy within 5 minutes: strict mode blocks a flow it needs. Read the Application's conditions and the PolicyEndpoints; record on ZPP-90 or ZPP-91. To return to standard, start terraform-deploy again with `network_policy_mode=standard` (or push), then continue or destroy.
 - Inventory or Argo CD shows `open` where `timeout` is expected: record it on ZPP-91 (or ZPP-90 for `argoprobe`) with the masked evidence. Never change policies by hand: self-heal reverts them, and the fix belongs in a zen-gitops pull request.
 - `imdsprobe` receives a token: the hop limit does not hold. Record it on ZPP-91 at once, then S8 and S9.
