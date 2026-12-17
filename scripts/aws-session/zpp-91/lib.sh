@@ -21,6 +21,8 @@ LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../zpp-73" && pwd)/checks.sh"
 # shellcheck source=netpol.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/netpol.sh"
+# shellcheck source=plan.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/plan.sh"
 # shellcheck disable=SC2034  # used by the stages that source this file
 SQL="$(cd "$(dirname "${BASH_SOURCE[0]}")/../zpp-73" && pwd)/sql"
 

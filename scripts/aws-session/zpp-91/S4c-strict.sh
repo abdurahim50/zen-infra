@@ -55,10 +55,11 @@ show "$EV/04c-jobs.txt"
 grep -qx 'apply (envs/dev) success' "$EV/04c-jobs.txt" || stop "the manual run must apply envs/dev alone"
 jid=$(gh run view "$STRICT_RUN" --repo "$REPO" --json jobs -q '.jobs[] | select(.name=="apply (envs/dev)") | .databaseId' < /dev/null)
 gh run view "$STRICT_RUN" --repo "$REPO" --job "$jid" --log < /dev/null > "$EV/04c-apply.log" 2> /dev/null || stop "cannot read the apply log"
-grep -q 'Plan: 0 to add, 1 to change, 0 to destroy' "$EV/04c-apply.log" || stop "the strict plan is not exactly one change: read $EV/04c-apply.log"
-grep -q 'aws_eks_addon.before_nodes\["vpc-cni"\] will be updated in-place' "$EV/04c-apply.log" || stop "the one change is not the vpc-cni add-on"
-grep -q 'Apply complete! Resources: 0 added, 1 changed, 0 destroyed' "$EV/04c-apply.log" || stop "the strict apply did not change exactly one resource"
-pass "manual run $STRICT_RUN: one in-place change, the vpc-cni add-on"
+# check_strict_plan (plan.sh): the vpc-cni mode change alone, or with the
+# known RDS parameter group drift (ZPP-95, Dec 17 session). Anything else stops.
+n=$(check_strict_plan "$EV/04c-apply.log") || stop "$n: read $EV/04c-apply.log (the apply already ran: record it on ZPP-91, then decide: S9, or back to standard)"
+if [ "$n" = 2 ]; then pass "manual run $STRICT_RUN: vpc-cni mode to strict, plus the known rds.force_ssl apply_method drift (same value; ZPP-95)"
+else pass "manual run $STRICT_RUN: one in-place change, the vpc-cni add-on"; fi
 
 echo "== after the switch"
 why=$(mode_is strict "$EV/04c-mode") || stop "$why"

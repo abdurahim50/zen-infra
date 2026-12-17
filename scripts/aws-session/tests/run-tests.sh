@@ -37,6 +37,13 @@ step "test-netpol fails when the script and check accept everything (exactly 9 o
 out=$(NETPOL_NOOP=1 bash "$here/test-netpol.sh"); rc=$?
 if [ "$rc" -eq 1 ] && grep -qx 'test-netpol: 9 of 11 failed' <<< "$out"; then ok "no-op reach caught (9 of 11)"; else bad "no-op reach: rc=$rc (want 1, 9 of 11 failed)"; fi
 
+step "strict-mode plan check (ZPP-91, ZPP-95)"
+if bash "$here/test-plan.sh"; then ok "test-plan"; else bad "test-plan"; fi
+
+step "test-plan fails when the check accepts everything (exactly 14 of 15)"
+out=$(PLAN_NOOP=1 bash "$here/test-plan.sh"); rc=$?
+if [ "$rc" -eq 1 ] && grep -qx 'test-plan: 14 of 15 failed' <<< "$out"; then ok "no-op plan check caught (14 of 15)"; else bad "no-op plan check: rc=$rc (want 1, 14 of 15 failed)"; fi
+
 step "no unmasked output in the session scripts"
 if bash "$here/check-raw-output.sh" "$root/lib" "$root/zpp-70" "$root/zpp-73" "$root/zpp-87" "$root/zpp-88" "$root/zpp-39" "$root/zpp-91"; then ok "raw-output clean"; else bad "raw-output"; fi
 

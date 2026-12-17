@@ -51,6 +51,8 @@ kubectl apply -k "$GITOPS/platform/kube-system-env/dev" > "$EV/02-coredns-polici
 # The CoreDNS pods are isolated now: an outside name proves the egress rule to
 # the VPC resolver, a Service name proves the API rule (CoreDNS watches
 # Services). From a throwaway pod in default, after 30 s for the policies.
+# shellcheck source=/dev/null
+. "$HOME/zpp-proof/images.env" || stop "images.env missing"
 kubectl -n default delete pod dnscheck --ignore-not-found --wait=true > /dev/null
 kubectl -n default run dnscheck --image="$PG_IMAGE" --restart=Never --command -- sh -c \
   'sleep 30; nslookup -timeout=5 github.com > /dev/null 2>&1 && echo outside=ok || echo outside=fail; nslookup -timeout=5 kubernetes.default.svc.cluster.local > /dev/null 2>&1 && echo service=ok || echo service=fail' > /dev/null || stop "dnscheck pod"
