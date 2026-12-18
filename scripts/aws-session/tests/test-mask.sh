@@ -25,6 +25,8 @@ cases=(
   "someone@example.com|owner someone@example.com|<EMAIL>"
   "123456789012.dkr.ecr.us-east-1.amazonaws.com|image 123456789012.dkr.ecr.us-east-1.amazonaws.com/zen-pharma/inventory-service|<REGISTRY>"
   "0123456789abcdef|identity role: AWSReservedSSO_AdministratorAccess_0123456789abcdef|AWSReservedSSO_AdministratorAccess_<SUFFIX>"
+  "1234abcd-12ab-34cd-56ef-1234567890ab|state_kms_key_arn = arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab|key/<KEY_ID>"
+  "mrk-1234abcd12ab34cd56ef1234567890ab|key/mrk-1234abcd12ab34cd56ef1234567890ab (multi-Region)|key/<KEY_ID>"
 )
 # text that must come through unchanged
 clean=(

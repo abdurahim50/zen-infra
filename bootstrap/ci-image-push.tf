@@ -45,7 +45,7 @@ data "aws_iam_policy_document" "image_push_trust" {
 }
 
 resource "aws_iam_role" "image_push" {
-  name                 = "zen-ci-image-push"
+  name                 = local.ci_role_names.image_push
   description          = "GitHub Actions: push images from main of the zen-pharma app repositories to ECR"
   assume_role_policy   = data.aws_iam_policy_document.image_push_trust.json
   max_session_duration = 3600

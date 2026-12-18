@@ -18,11 +18,20 @@ locals {
   workload_role_arns  = "arn:aws:iam::${local.account_id}:role/zen-pharma-*"
   workload_policy_arn = "arn:aws:iam::${local.account_id}:policy/zen-pharma-*"
 
-  # CI identities that must never appear in an EKS access entry.
+  # The CI roles' names: one source for the roles themselves and for the
+  # ARNs the apply policy denies. The ARNs are built from these names, not
+  # read from the role resources, so a pending change to a CI role does not
+  # defer this policy document to apply time (ZPP-96, seen in BOOT-94).
+  ci_role_names = {
+    plan       = "zen-infra-plan"
+    apply      = "zen-infra-apply"
+    image_push = "zen-ci-image-push"
+  }
+
+  # CI identities that must never appear in an EKS access entry, and that the
+  # apply role may never change. Order kept: plan, apply, image push.
   ci_role_arns = [
-    aws_iam_role.plan.arn,
-    aws_iam_role.apply.arn,
-    aws_iam_role.image_push.arn,
+    for k in ["plan", "apply", "image_push"] : "arn:aws:iam::${local.account_id}:role/${local.ci_role_names[k]}"
   ]
 }
 
@@ -200,13 +209,10 @@ data "aws_iam_policy_document" "apply" {
     sid     = "ProtectCiIdentityAndBoundary"
     effect  = "Deny"
     actions = ["iam:*"]
-    resources = [
-      aws_iam_role.plan.arn,
-      aws_iam_role.apply.arn,
-      aws_iam_role.image_push.arn,
+    resources = concat(local.ci_role_arns, [
       aws_iam_openid_connect_provider.github.arn,
       aws_iam_policy.workload_boundary.arn,
-    ]
+    ])
   }
 
   statement {
