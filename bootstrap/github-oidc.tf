@@ -65,7 +65,7 @@ data "aws_iam_policy_document" "plan_trust" {
 }
 
 resource "aws_iam_role" "plan" {
-  name                 = "zen-infra-plan"
+  name                 = local.ci_role_names.plan
   description          = "GitHub Actions: terraform plan on zen-infra pull requests and the reviewed plan on main (read-only)"
   assume_role_policy   = data.aws_iam_policy_document.plan_trust.json
   max_session_duration = 3600
@@ -152,7 +152,7 @@ data "aws_iam_policy_document" "apply_trust" {
 }
 
 resource "aws_iam_role" "apply" {
-  name                 = "zen-infra-apply"
+  name                 = local.ci_role_names.apply
   description          = "GitHub Actions: terraform apply for zen-infra after approval in the dev environment"
   assume_role_policy   = data.aws_iam_policy_document.apply_trust.json
   max_session_duration = 3600
