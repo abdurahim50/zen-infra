@@ -14,6 +14,10 @@
 # terraform-deploy uses to match the reviewed plan, and proves the test
 # fails on a no-op script.
 #
+# ZPP-97: the same job lints every workflow with actionlint (pinned release,
+# verified by SHA-256), with ShellCheck on their run: scripts, and proves the
+# lint catches four planted mistakes in a fixture.
+#
 # No path filter: the job always runs (about a minute), so it can be a
 # required check without a pending-forever status. No cloud credentials.
 # Actions are pinned to full commit SHAs; ShellCheck is a pinned release
@@ -71,6 +75,38 @@ jobs:
           tar -xJf "${RUNNER_TEMP}/${TARBALL}" -C "${RUNNER_TEMP}"
           echo "${RUNNER_TEMP}/shellcheck-${SHELLCHECK_VERSION}" >> "$GITHUB_PATH"
           "${RUNNER_TEMP}/shellcheck-${SHELLCHECK_VERSION}/shellcheck" --version
+
+      - name: Install actionlint (pinned and verified)
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          TARBALL="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -sSfL -o "${RUNNER_TEMP}/${TARBALL}" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${TARBALL}"
+          echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/${TARBALL}" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/actionlint"
+          tar -xzf "${RUNNER_TEMP}/${TARBALL}" -C "${RUNNER_TEMP}/actionlint" actionlint
+          echo "${RUNNER_TEMP}/actionlint" >> "$GITHUB_PATH"
+          "${RUNNER_TEMP}/actionlint/actionlint" -version
+
+      # Every workflow must pass actionlint, with ShellCheck on its run:
+      # scripts (ZPP-97). The test also proves the lint catches four planted
+      # mistakes, and fails on a no-op actionlint.
+      - name: Workflow lint (actionlint)
+        run: |
+          set -uo pipefail
+          shellcheck -x scripts/ci/tests/test-actionlint.sh
+          bash scripts/ci/tests/test-actionlint.sh
+          # The step shell is bash -e: catch the expected exit 1 explicitly.
+          rc=0
+          out=$(AL_NOOP=1 bash scripts/ci/tests/test-actionlint.sh) || rc=$?
+          if [ "$rc" -eq 1 ] && grep -qx 'test-actionlint: 6 of 7 failed' <<< "$out"; then
+            echo "PASS  no-op actionlint caught (6 of 7)"
+          else
+            echo "FAIL  no-op actionlint: rc=$rc (want 1, 6 of 7 failed)"; exit 1
+          fi
 
       - name: ShellCheck
         working-directory: scripts/aws-session
