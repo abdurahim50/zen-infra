@@ -27,6 +27,9 @@ on:
 
 permissions:
   contents: read
+  # The PostgreSQL service image comes from the private GHCR mirror
+  # (zen-ci-images, ZPP-93): read-only GITHUB_TOKEN, no stored secret.
+  packages: read
 
 concurrency:
   group: session-scripts-${{ github.ref }}
@@ -39,8 +42,12 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        # Same pinned image as the kind rehearsal (zen-gitops apps/inventory/overlays/local).
-        image: postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+        # Same pinned image as the kind rehearsal (zen-gitops apps/inventory/overlays/local),
+        # by the same digest, from the GHCR mirror instead of Docker Hub (ZPP-93).
+        image: ghcr.io/abdurahim50/mirror/postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         options: >-
