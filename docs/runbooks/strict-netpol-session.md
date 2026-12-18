@@ -57,9 +57,9 @@ last hyphen.
 
 ## Before the session (free)
 
-- `~/zpp-proof/zpp91/local.env` and `~/zpp-proof/zpp91/image.env`: copy both from `~/zpp-proof/zpp39/`.
+- A fresh `~/zpp-proof/zpp91` with `local.env` and `image.env` only. A folder from an earlier session holds its state and evidence: move it aside (for example to `zpp91-<date>`, as PREP-94S did) and copy the two files from it.
 - `~/zpp-proof/images.env` and `~/zpp-proof/global-bundle.pem` from the ZPP-70 preparation; `AWSCLI_IMAGE` must contain curl (S0 checks).
-- zen-infra main contains the ZPP-91 part A merge; `lib.sh` names that commit (`INFRA_COMMIT`) and its kept deploy run (`RERUN_ID`).
+- `lib.sh` names a deploy run rejected at the gate (`RERUN_ID`, re-runnable for 30 days) and its commit (`INFRA_COMMIT`); main has no infrastructure change since (S1 checks). The `dev-plan` environment and the fingerprint key exist (ZPP-94).
 - zen-gitops at `origin/main`, clean, containing the commit `lib.sh` names as `GITOPS_COMMIT` (the kind ingress-only change). S0 refuses a placeholder.
 - The kind rehearsal passed on that zen-gitops commit.
 - `gh` signed in with admin rights on zen-gitops; the repository has no deploy key.
@@ -89,7 +89,7 @@ whole session from one network (the EKS endpoint allow-list). Budget about
 | `S8-evidence.sh` | Session namespaces, pods, ConfigMaps and policies removed; PolicyEndpoints recorded; masked evidence clean | Yes |
 | `S9-destroy.sh` | As ZPP-39, with the `zpp91-session` deploy key | Ends |
 
-## Session record (2026-12-17)
+## Session record (2026-12-17, morning)
 
 85 of 150 minutes; 61 destroyed, nothing left. Strict mode proven: at T0 a
 new inventory pod reached only the database and the Pod Identity agent (on
@@ -109,6 +109,24 @@ Two stops, both on our scripts, both fail-closed:
   from a session-only file. The RDS module now writes the apply method AWS
   stores (ZPP-95), and S4c again accepts the mode change alone. The approver could not see the plan before approving
   (ZPP-94).
+
+## Session record (2026-12-17, evening: ZPP-94 and ZPP-95)
+
+53 of 150 minutes; 61 destroyed, nothing left. Scripts from main 3d84bb5,
+re-running the #50 merge run (`RERUN_ID` 50195067109). No stop, no
+workaround.
+
+- S1: the review job planned first; S1 checked its plans (dev 61 to add with
+  `rds.force_ssl` `pending-reboot`, shared no changes) and only then printed
+  APPROVE NOW. Both apply jobs printed `plan matches the reviewed plan`
+  before applying.
+- S4c: the strict run's review plan was checked before the approval: one
+  in-place change, the vpc-cni mode. The apply job matched the reviewed
+  fingerprint; Plan and Apply 0 / 1 / 0. The RDS parameter group was only
+  refreshed: the Dec 17 morning drift is gone (ZPP-95).
+- S2 to S8 as in the morning: strict mode closes the start-up window, a pod
+  in `argocd` without Argo CD's labels reaches nothing, the IMDS hop limit
+  holds. 69 masked evidence files.
 
 ## If something goes wrong
 
