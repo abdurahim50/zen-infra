@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Tests for zpp-91/plan.sh check_strict_plan (ZPP-91, ZPP-95). The fixtures
 # copy the structure of the Dec 17 strict-mode apply log, with made-up names.
-# The check must accept the mode change alone or with the known
-# rds.force_ssl apply_method drift, and refuse every other change for the
-# stated reason. PLAN_NOOP=1 replaces the check with one that accepts
+# The check must accept the mode change alone and refuse every other change
+# for the stated reason, including the rds.force_ssl apply_method drift
+# seen on Dec 17 (fixed at the source, ZPP-95). PLAN_NOOP=1 replaces the check with one that accepts
 # everything: run-tests.sh asserts this test then fails.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -60,14 +60,14 @@ log() { printf 'Terraform used the selected providers.\n\nTerraform will perform
 
 echo "== accepted"
 log one "$VPC" 1 1; pass_case "the mode change alone" 1 "$T/one"
-log two "$VPC$RDS" 2 2; pass_case "the mode change with the known rds.force_ssl drift (ZPP-95)" 2 "$T/two"
-awk '{print "apply (envs/dev)\tUNKNOWN STEP\t2026-12-17T22:55:01.1234567Z " $0}' "$T/two" > "$T/gh"
-pass_case "the same, as gh run view --log prints it (job, step, timestamp)" 2 "$T/gh"
-sed 's/^/2026-12-17T22:55:01.1234567Z /' "$T/two" > "$T/rest"
-pass_case "the same, as the REST job log prints it (timestamp)" 2 "$T/rest"
+awk '{print "apply (envs/dev)\tUNKNOWN STEP\t2026-12-17T22:55:01.1234567Z " $0}' "$T/one" > "$T/gh"
+pass_case "the same, as gh run view --log prints it (job, step, timestamp)" 1 "$T/gh"
+sed 's/^/2026-12-17T22:55:01.1234567Z /' "$T/one" > "$T/rest"
+pass_case "the same, as the REST job log prints it (timestamp)" 1 "$T/rest"
 
 echo "== refused"
-log value "$VPC${RDS//\"1\"/\"0\"}" 2 2; fail_case "force_ssl value changes" "first unexpected: - value = \"0\" -> null" "$T/value"
+log two "$VPC$RDS" 2 2; fail_case "the rds.force_ssl apply_method drift (fixed at the source, ZPP-95)" "first unexpected: # module.rds.aws_db_parameter_group.this will be updated in-place" "$T/two"
+log value "$VPC${RDS//\"1\"/\"0\"}" 2 2; fail_case "force_ssl value changes" "first unexpected: # module.rds.aws_db_parameter_group.this will be updated in-place" "$T/value"
 log back "${VPC//\"standard\" -> \"strict\"/\"strict\" -> \"standard\"}" 1 1; fail_case "mode goes the other way" "first unexpected: ~ NETWORK_POLICY_ENFORCING_MODE = \"strict\" -> \"standard\"" "$T/back"
 log rdsonly "$RDS" 1 1; fail_case "the drift alone, without the mode change" "plan changes more than the mode" "$T/rdsonly"
 X='  # module.eks.aws_eks_node_group.this will be updated in-place
@@ -75,7 +75,7 @@ X='  # module.eks.aws_eks_node_group.this will be updated in-place
       ~ desired_size = 2 -> 3
     }
 '
-log extra "$VPC$RDS$X" 3 3; fail_case "a third resource changes" "first unexpected: # module.eks.aws_eks_node_group.this will be updated in-place" "$T/extra"
+log extra "$VPC$X" 2 2; fail_case "a third resource changes" "first unexpected: # module.eks.aws_eks_node_group.this will be updated in-place" "$T/extra"
 C='  # module.x.aws_security_group_rule.new will be created
   + resource "aws_security_group_rule" "new" {
       + description = "example"
@@ -94,8 +94,8 @@ R='  # module.eks.aws_eks_cluster.this must be replaced
     }
 '
 log replace "$VPC$R" 1 1; fail_case "a resource is replaced" "first unexpected: # module.eks.aws_eks_cluster.this must be replaced" "$T/replace"
-log plann "$VPC$RDS" 1 2; fail_case "Plan line disagrees with the changes" "Plan line is not 0 to add, 2 to change" "$T/plann"
-log applyn "$VPC$RDS" 2 1; fail_case "Apply line disagrees (the apply did not complete as planned)" "Apply line is not 0 added, 2 changed" "$T/applyn"
+log plann "$VPC" 2 1; fail_case "Plan line disagrees with the changes" "Plan line is not 0 to add, 1 to change" "$T/plann"
+log applyn "$VPC" 1 0; fail_case "Apply line disagrees (the apply did not complete as planned)" "Apply line is not 0 added, 1 changed" "$T/applyn"
 printf 'Error: creating something\n' > "$T/noactions"; fail_case "no plan in the log (the job failed early)" "no plan actions in the log" "$T/noactions"
 : > "$T/empty"; fail_case "empty log" "no apply log" "$T/empty"
 

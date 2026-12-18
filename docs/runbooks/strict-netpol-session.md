@@ -24,8 +24,8 @@ Mode is a Terraform variable (`network_policy_enforcing_mode`, default
 the platform policies, then `S4c-strict.sh` starts a manual run of
 terraform-deploy on main with `network_policy_mode=strict`. That run needs the
 same environment approval as any apply. Its plan may change only the vpc-cni
-add-on, in place (plus, until ZPP-95, the known `rds.force_ssl` drift: same
-value, only `apply_method` differs). The job plans after the approval, so
+add-on, in place (the `rds.force_ssl` drift seen on Dec 17 is fixed in the
+RDS module, ZPP-95). The job plans after the approval, so
 S4c checks this from the log after the apply (ZPP-94 moves it before). The
 order matters: strict mode denies a pod everything until a policy allows it,
 so CoreDNS and Argo CD must have their policies before the switch.
@@ -81,7 +81,7 @@ whole session from one network (the EKS endpoint allow-list). Budget about
 | `S2-connect.sh` | As ZPP-39, plus: standard mode in the add-on and in every `aws-node` container; the kubernetes Service has the expected address; the two CoreDNS policies installed; a pod resolves an outside name and a Service name | Yes |
 | `S3-users.sh` | As ZPP-39, plus the session policies in `dbadmin` (admin pod: DNS and the database subnets; control pod: anything) | Yes |
 | `S4-argocd.sh` | As ZPP-39, plus Argo CD's nine policies from `platform/argocd-env/dev` | Yes |
-| `S4c-strict.sh` | The approved manual run: one apply job; its plan checked by `check_strict_plan` (`plan.sh`): the vpc-cni mode change alone, or with the known `rds.force_ssl` drift (ZPP-95), nothing else; strict in the add-on and every `aws-node` container; CoreDNS restarted; Argo CD Applications Synced and Healthy under strict | Yes |
+| `S4c-strict.sh` | The approved manual run: one apply job; its plan checked by `check_strict_plan` (`plan.sh`): the vpc-cni mode change and nothing else; strict in the add-on and every `aws-node` container; CoreDNS restarted; Argo CD Applications Synced and Healthy under strict | Yes |
 | `S5-credentials.sh` | As ZPP-39, now under strict | Yes |
 | `S6-sync.sh` | As ZPP-39 | Yes |
 | `S7-run.sh` | New inventory pods start Ready under strict; the rest of ZPP-39's S7; the four network tests above | Yes |
@@ -105,8 +105,8 @@ Two stops, both on our scripts, both fail-closed:
   1, only `apply_method` differing (`pending-reboot` as AWS reports it,
   `immediate` as our code says). No security change, no reboot. Understood
   within the stop rule and accepted; S4c's post-switch checks ran unchanged
-  from a session-only file. S4c now accepts exactly this pair until ZPP-95
-  fixes the drift. The approver could not see the plan before approving
+  from a session-only file. The RDS module now writes the apply method AWS
+  stores (ZPP-95), and S4c again accepts the mode change alone. The approver could not see the plan before approving
   (ZPP-94).
 
 ## If something goes wrong
