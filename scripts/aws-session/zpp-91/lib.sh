@@ -44,14 +44,15 @@ GITOPS="${ZPP_GITOPS_DIR:-$HOME/code/DevSecOps-Project/zen-gitops}"
 BACKEND="${ZPP_BACKEND_DIR:-$HOME/code/DevSecOps-Project/zen-pharma-backend}"
 # shellcheck disable=SC2034
 REPO=abdurahim50/zen-infra
-# The deployment rejected at the dev gate when zen-infra #46 merged (b28cb7c);
-# re-run here (GitHub allows re-runs for 30 days after the run started).
-# No infrastructure change since: S1 proves it. GITOPS_COMMIT: the zen-gitops
+# The deployment rejected at the dev gate when zen-infra #50 merged (51cfb18,
+# ZPP-94; its review job proven in VERIFY-94); re-run here (GitHub allows
+# re-runs for 30 days after the run started). No infrastructure change
+# since: S1 proves it. GITOPS_COMMIT: the zen-gitops
 # commit with the kind ingress-only change (PR #15); S0 refuses a placeholder.
 # shellcheck disable=SC2034
-RERUN_ID=49706730081
+RERUN_ID=50195067109
 # shellcheck disable=SC2034
-INFRA_COMMIT=b28cb7c
+INFRA_COMMIT=51cfb18
 # shellcheck disable=SC2034
 GITOPS_COMMIT=1f2f98d
 # shellcheck disable=SC2034
@@ -185,17 +186,4 @@ mode_is() {
   kubectl -n kube-system get ds aws-node -o json > "$ev-aws-node.json" || { echo "cannot read aws-node"; return 1; }
   got=$(jq -r '[.spec.template.spec.containers[].env // [] | .[] | select(.name == "NETWORK_POLICY_ENFORCING_MODE") | .value] | unique | join(",")' "$ev-aws-node.json")
   [ "$got" = "$want" ] || { echo "aws-node runs with NETWORK_POLICY_ENFORCING_MODE=${got:-unset}, not $want"; return 1; }
-}
-
-# review_plan <run id> <stack> <out file> (ZPP-94): the plan the run's review
-# job showed for <stack> before the approval, read from its log between the
-# REVIEW-PLAN markers. The log is public and already masked by GitHub.
-review_plan() {
-  local run=$1 stack=$2 out=$3 jid
-  jid=$(gh run view "$run" --repo "$REPO" --json jobs -q '.jobs[] | select(.name == "review plan" and .conclusion == "success") | .databaseId' < /dev/null | tail -1)
-  [ -n "$jid" ] || { echo "run $run has no successful review job"; return 1; }
-  gh run view "$run" --repo "$REPO" --job "$jid" --log < /dev/null 2> /dev/null \
-    | sed -E 's/^([^\t]*\t){0,2}[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?//' \
-    | awk -v b="REVIEW-PLAN $stack BEGIN" -v e="REVIEW-PLAN $stack END" '$0 == b {f = 1; next} $0 == e {f = 0} f' > "$out"
-  grep -qE '^(Plan:|No changes)' "$out" || { echo "the review job's log has no plan for $stack"; return 1; }
 }

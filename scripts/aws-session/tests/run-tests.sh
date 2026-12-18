@@ -44,6 +44,13 @@ step "test-plan fails when the check accepts everything (exactly 14 of 18)"
 out=$(PLAN_NOOP=1 bash "$here/test-plan.sh"); rc=$?
 if [ "$rc" -eq 1 ] && grep -qx 'test-plan: 14 of 18 failed' <<< "$out"; then ok "no-op plan check caught (14 of 18)"; else bad "no-op plan check: rc=$rc (want 1, 14 of 18 failed)"; fi
 
+step "review job plan reader (ZPP-94)"
+if bash "$here/test-review-plan.sh"; then ok "test-review-plan"; else bad "test-review-plan"; fi
+
+step "the first review_plan (gh run view --log) fails this test (exactly 5 of 8)"
+out=$(REVIEW_OLD=1 bash "$here/test-review-plan.sh"); rc=$?
+if [ "$rc" -eq 1 ] && grep -qx 'test-review-plan: 5 of 8 failed' <<< "$out"; then ok "first version caught (5 of 8)"; else bad "first version: rc=$rc (want 1, 5 of 8 failed)"; fi
+
 step "no unmasked output in the session scripts"
 if bash "$here/check-raw-output.sh" "$root/lib" "$root/zpp-70" "$root/zpp-73" "$root/zpp-87" "$root/zpp-88" "$root/zpp-39" "$root/zpp-91"; then ok "raw-output clean"; else bad "raw-output"; fi
 

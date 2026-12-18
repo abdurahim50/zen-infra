@@ -38,3 +38,22 @@ check_strict_plan() {
   fi
   echo "$n"
 }
+
+# review_plan <run id> <stack> <out file> (ZPP-94): the plan the run's review
+# job showed for <stack> before the approval, read from that job's log
+# between the REVIEW-PLAN markers. Needs REPO. The log comes from the REST
+# job log endpoint, which serves a finished job while its run still waits at
+# the gate (gh run view --log returns nothing then). Newer gh refuses output
+# with escape sequences unless allowed, older gh does not know that flag; the
+# colour codes and carriage returns are removed before anything is parsed.
+review_plan() {
+  local run=$1 stack=$2 out=$3 jid
+  jid=$(gh run view "$run" --repo "$REPO" --json jobs -q '.jobs[] | select(.name == "review plan" and .conclusion == "success") | .databaseId' < /dev/null 2> /dev/null | sed -n '$p')
+  [ -n "$jid" ] || { echo "run $run has no successful review job"; return 1; }
+  { gh api --allow-escape-sequences "repos/$REPO/actions/jobs/$jid/logs" < /dev/null 2> /dev/null \
+      || gh api "repos/$REPO/actions/jobs/$jid/logs" < /dev/null 2> /dev/null; } \
+    | tr -d '\r' | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' \
+    | sed -E 's/^([^\t]*\t){0,2}[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?//' \
+    | awk -v b="REVIEW-PLAN $stack BEGIN" -v e="REVIEW-PLAN $stack END" '$0 == b {f = 1; next} $0 == e {f = 0} f' > "$out"
+  grep -qE '^(Plan:|No changes)' "$out" || { echo "the review job's log has no plan for $stack"; return 1; }
+}
