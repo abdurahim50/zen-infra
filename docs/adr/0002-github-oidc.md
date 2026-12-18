@@ -57,7 +57,31 @@ Choose **C**. Everything lives in the `bootstrap` stack, which a human applies f
 | One person approves their own apply | Solo project | A team would enable "prevent self-review" with a second reviewer |
 | Dev and the target production share one account in this project | Budget | Production belongs in a separate account under AWS Organizations |
 | The AWS account ID appears in 2 historical commits and PRs #4 to #6 (made public Nov 2026 without a history rewrite) | An account ID is not a credential; a rewrite would break SHAs and still leave PR refs | None; every new commit follows POL-02 |
-| The dev apply job plans and applies after approval, so it can differ from the plan reviewed on the pull request if main changed in between | Dev only; the plan is printed in the apply log before it runs | Production: separate plan job, reviewed plan artifact stored privately |
+| ~~The dev apply job plans and applies after approval, so it can differ from the plan reviewed on the pull request if main changed in between~~ | | Closed by the amendment below (ZPP-94, Dec 2026) |
+
+## Amendment (2026-12-17): the approver sees the exact plan first (ZPP-94)
+
+**Context.** In the ZPP-91 session (Dec 17) the strict-mode run planned a second change, an RDS parameter drift (ZPP-95), and it was seen only in the apply log, after it was applied. The apply job planned after the approval, and a manual run had no plan anywhere before it. The plan file cannot leave the runner as it is: this repository is public, artifacts can be downloaded, and the plan holds secret inputs (the EKS endpoint allow-list).
+
+| Option | Verdict |
+|---|---|
+| **A. A review job plans before the approval and records a keyed fingerprint; the apply job plans again after approval and refuses unless the fingerprints match** (chosen) | No plan file leaves a runner; a stale plan is refused the same way as a changed one |
+| B. Upload the plan encrypted with a KMS key; the apply job decrypts and applies it | More moving parts; the ciphertext is public; the plan role needs the key |
+| C. Store the plan in a KMS-encrypted S3 prefix | The plan role would need write access: no longer read-only |
+
+**Decision.**
+1. `terraform-deploy` gets a `review` job on main (push and manual runs). It plans every stack the apply jobs will change, with `zen-infra-plan`, and shows each plan in its job summary (account ID replaced; sensitive inputs print as `(sensitive value)`).
+2. It records a fingerprint of each plan: HMAC-SHA256 over the plan's resource and output changes (`scripts/ci/plan-fingerprint.sh`, from `terraform show -json`), with a secret `PLAN_FINGERPRINT_KEY`. The key stops anyone working out low-entropy values (an IP address) from a published fingerprint.
+3. The apply jobs need the review job, so the approval is asked only after the plans are shown. After approval each apply job plans again, checks the fingerprint, and applies its own saved plan only if it matches. Otherwise nothing is applied.
+4. The review job runs in a new GitHub environment, `dev-plan`: no reviewers, `main` only. `zen-infra-plan` also trusts that environment's subject. It does not trust `ref:refs/heads/main`, which would cover every job on main. The key is an environment secret of `dev-plan` and `dev`, so pull request jobs cannot read it.
+
+**Consequences.**
+- One more job per deploy run, about a minute per stack.
+- If the state or code changes between review and approval, the apply fails and the run must be re-run and reviewed again. This is intended.
+- The session scripts check the review job's plan before telling the approver to approve (S1, S4c).
+- The plan role's trust changes, so this is a bootstrap change applied by a human from main.
+
+**Sources** (checked 2026-12-17): [GitHub Docs: OpenID Connect reference (subject claims for environments)](https://docs.github.com/en/actions/reference/security/oidc); [GitHub Docs: deployment environments (deployment branches, environment secrets)](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments); [Terraform: `terraform show -json`, JSON output format](https://developer.hashicorp.com/terraform/internals/json-format).
 
 ## Sources
 

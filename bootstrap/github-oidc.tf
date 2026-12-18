@@ -3,7 +3,9 @@
 #
 # One OIDC provider per AWS account, plus two roles GitHub Actions can assume
 # with a short-lived token, so no AWS keys are stored in GitHub:
-#   zen-infra-plan   pull requests only; read-only plus state read and lock
+#   zen-infra-plan   pull requests, and the main-branch review job in the
+#                    "dev-plan" environment (ZPP-94); read-only plus state
+#                    read and lock
 #   zen-infra-apply  only jobs in the approved "dev" GitHub environment
 #
 # Applied by a human from a laptop, never by the pipeline: if the apply role
@@ -27,7 +29,7 @@ locals {
 }
 
 # -----------------------------------------------------------------------------
-# Plan role: pull requests only, read-only
+# Plan role: pull requests and the reviewed plan on main, read-only
 # -----------------------------------------------------------------------------
 
 data "aws_iam_policy_document" "plan_trust" {
@@ -46,19 +48,25 @@ data "aws_iam_policy_document" "plan_trust" {
       values   = ["sts.amazonaws.com"]
     }
 
-    # Exact match: pull requests in this repo only. Fork pull requests
-    # receive no OIDC token, so outsiders cannot assume the role.
+    # Exact match: pull requests in this repo (fork pull requests receive
+    # no OIDC token), and jobs in the "dev-plan" environment, which allows
+    # the main branch only and runs the plan an approver reviews before the
+    # "dev" approval (ZPP-94). Not ref:refs/heads/main: that would trust
+    # every job on main, not just the one that names the environment.
     condition {
       test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
-      values   = ["${local.github_subject_prefix}:pull_request"]
+      values = [
+        "${local.github_subject_prefix}:pull_request",
+        "${local.github_subject_prefix}:environment:dev-plan",
+      ]
     }
   }
 }
 
 resource "aws_iam_role" "plan" {
   name                 = "zen-infra-plan"
-  description          = "GitHub Actions: terraform plan on zen-infra pull requests (read-only)"
+  description          = "GitHub Actions: terraform plan on zen-infra pull requests and the reviewed plan on main (read-only)"
   assume_role_policy   = data.aws_iam_policy_document.plan_trust.json
   max_session_duration = 3600
 }

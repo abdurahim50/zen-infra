@@ -23,7 +23,7 @@ git -C "$INFRA" merge-base --is-ancestor "$INFRA_COMMIT" HEAD || stop "main does
   || stop "infrastructure changed since $INFRA_COMMIT: the re-run would not match main"
 pass "no infrastructure change between $INFRA_COMMIT and main"
 
-echo "== local preview plans (read-only; same code the re-run will plan after approval)"
+echo "== local preview plans (read-only; the same code the review job plans before approval)"
 # The preview, like a push to main, plans standard mode: never a strict
 # value left in this shell (S4c asks for strict through the pipeline).
 unset TF_VAR_network_policy_enforcing_mode
@@ -36,15 +36,22 @@ for stack in envs/dev shared; do
   summary=$(grep -E '^(Plan:|No changes)' "$log" | head -1)
   echo "  $stack: $summary"
 done
-grep -q "^Plan: $DEV_ADD to add, 0 to change, 0 to destroy\." "$EV/01-preview-envs-dev.log" || stop "dev preview is not $DEV_ADD to add, 0 to change, 0 to destroy"
-grep -qE 'instance_class +[=] "db\.t4g\.small"' "$EV/01-preview-envs-dev.log" || stop "dev preview does not create db.t4g.small"
-grep -qE 'enableNetworkPolicy +[=] "true"' "$EV/01-preview-envs-dev.log" || stop "dev preview does not turn on the vpc-cni network policy agent (ADR-008)"
-# A new cluster starts in standard: strict comes later, by the approved manual
-# run in S4c, once the platform policies exist (ADR-008 amendment).
-grep -qE 'NETWORK_POLICY_ENFORCING_MODE +[=] "standard"' "$EV/01-preview-envs-dev.log" || stop "dev preview does not create the cluster in standard mode"
-grep -qE "service_ipv4_cidr +[=] \"${SVC_CIDR//./\\.}\"" "$EV/01-preview-envs-dev.log" || stop "dev preview does not pin the Service CIDR read in S0"
-grep -q '^No changes' "$EV/01-preview-shared.log" || stop "shared preview is not 'No changes': read $EV/01-preview-shared.log before going on"
-pass "dev: $DEV_ADD to add with db.t4g.small, enableNetworkPolicy and standard mode on vpc-cni, the pinned Service CIDR; shared: no changes"
+# The dev and shared plans this session expects, checked on the local
+# preview here and on the review job's plans before the approval (ZPP-94).
+check_dev_plan() {
+  grep -q "^Plan: $DEV_ADD to add, 0 to change, 0 to destroy\." "$1" || stop "$2: dev is not $DEV_ADD to add, 0 to change, 0 to destroy"
+  grep -qE 'instance_class +[=] "db\.t4g\.small"' "$1" || stop "$2: dev does not create db.t4g.small"
+  grep -qE 'enableNetworkPolicy +[=] "true"' "$1" || stop "$2: dev does not turn on the vpc-cni network policy agent (ADR-008)"
+  # A new cluster starts in standard: strict comes later, by the approved
+  # manual run in S4c, once the platform policies exist (ADR-008 amendment).
+  grep -qE 'NETWORK_POLICY_ENFORCING_MODE +[=] "standard"' "$1" || stop "$2: dev does not create the cluster in standard mode"
+  grep -qE "service_ipv4_cidr +[=] \"${SVC_CIDR//./\\.}\"" "$1" || stop "$2: dev does not pin the Service CIDR read in S0"
+  grep -qE 'apply_method += "pending-reboot"' "$1" || stop "$2: the RDS parameter group lacks the rds.force_ssl apply method (ZPP-95)"
+}
+check_shared_plan() { grep -q '^No changes' "$1" || stop "$2: shared is not 'No changes': read $1 before going on"; }
+check_dev_plan "$EV/01-preview-envs-dev.log" "local preview"
+check_shared_plan "$EV/01-preview-shared.log" "local preview"
+pass "dev: $DEV_ADD to add with db.t4g.small, enableNetworkPolicy and standard mode on vpc-cni, the pinned Service CIDR, rds.force_ssl pending-reboot; shared: no changes"
 
 echo "== EKS endpoint allow-list = this network (value never printed)"
 ip=$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')
@@ -65,9 +72,15 @@ for _ in $(seq 1 60); do
   sleep 10
 done
 [ "$st" = waiting ] || stop "run did not reach the approval gate in 10 min (status $st)"
+echo "== the plans the review job showed, checked before you approve (ZPP-94)"
+why=$(review_plan "$RERUN_ID" envs/dev "$EV/01-review-envs-dev.log") || stop "$why: REJECT the run at the gate"
+why=$(review_plan "$RERUN_ID" shared "$EV/01-review-shared.log") || stop "$why: REJECT the run at the gate"
+check_dev_plan "$EV/01-review-envs-dev.log" "review plan (REJECT the run at the gate)"
+check_shared_plan "$EV/01-review-shared.log" "review plan (REJECT the run at the gate)"
+pass "review plans match the expectation (dev $DEV_ADD to add; shared no changes); the apply jobs refuse any other plan by fingerprint"
 save S1_DONE yes
 echo
 echo "APPROVE NOW: https://github.com/$REPO/actions/runs/$RERUN_ID"
-echo "Review deployments -> dev -> Approve. The preview above is what the apply will plan."
+echo "Read the review job's summary (the plans and their fingerprints), then Review deployments -> dev -> Approve."
 echo "Then: bash S1b-wait.sh"
 elapsed

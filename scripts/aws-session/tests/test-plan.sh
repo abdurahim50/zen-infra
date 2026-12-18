@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for zpp-91/plan.sh check_strict_plan (ZPP-91, ZPP-95). The fixtures
 # copy the structure of the Dec 17 strict-mode apply log, with made-up names.
-# The check must accept the mode change alone and refuse every other change
+# The check must accept the mode change alone (in an apply log, and in a
+# review plan before approval, ZPP-94) and refuse every other change
 # for the stated reason, including the rds.force_ssl apply_method drift
 # seen on Dec 17 (fixed at the source, ZPP-95). PLAN_NOOP=1 replaces the check with one that accepts
 # everything: run-tests.sh asserts this test then fails.
@@ -17,10 +18,10 @@ T=$(mktemp -d) || exit 2
 trap 'rm -rf "$T"' EXIT
 fails=0; n=0
 pass_case() { local name=$1 want=$2 f=$3 out; n=$((n + 1))
-  if out=$(check_strict_plan "$f") && [ "$out" = "$want" ]; then echo "PASS  $name"
+  if out=$(check_strict_plan "$f" "${4:-apply}") && [ "$out" = "$want" ]; then echo "PASS  $name"
   else echo "FAIL  $name: rejected or wrong count ($out)"; fails=$((fails + 1)); fi; }
 fail_case() { local name=$1 why=$2 f=$3 out; n=$((n + 1))
-  if out=$(check_strict_plan "$f"); then echo "FAIL  $name: accepted"; fails=$((fails + 1))
+  if out=$(check_strict_plan "$f" "${4:-apply}"); then echo "FAIL  $name: accepted"; fails=$((fails + 1))
   elif [[ $out != *"$why"* ]]; then echo "FAIL  $name: wrong reason ($out)"; fails=$((fails + 1))
   else echo "PASS  $name (rejected: $why)"; fi; }
 
@@ -64,6 +65,8 @@ awk '{print "apply (envs/dev)\tUNKNOWN STEP\t2026-12-17T22:55:01.1234567Z " $0}'
 pass_case "the same, as gh run view --log prints it (job, step, timestamp)" 1 "$T/gh"
 sed 's/^/2026-12-17T22:55:01.1234567Z /' "$T/one" > "$T/rest"
 pass_case "the same, as the REST job log prints it (timestamp)" 1 "$T/rest"
+grep -v '^Apply complete!' "$T/one" > "$T/review"
+pass_case "the review job's plan alone, before approval (plan mode, ZPP-94)" 1 "$T/review" plan
 
 echo "== refused"
 log two "$VPC$RDS" 2 2; fail_case "the rds.force_ssl apply_method drift (fixed at the source, ZPP-95)" "first unexpected: # module.rds.aws_db_parameter_group.this will be updated in-place" "$T/two"
@@ -98,6 +101,9 @@ log plann "$VPC" 2 1; fail_case "Plan line disagrees with the changes" "Plan lin
 log applyn "$VPC" 1 0; fail_case "Apply line disagrees (the apply did not complete as planned)" "Apply line is not 0 added, 1 changed" "$T/applyn"
 printf 'Error: creating something\n' > "$T/noactions"; fail_case "no plan in the log (the job failed early)" "no plan actions in the log" "$T/noactions"
 : > "$T/empty"; fail_case "empty log" "no apply log" "$T/empty"
+log rplan "$VPC$X" 2 2; grep -v '^Apply complete!' "$T/rplan" > "$T/rplan2"
+fail_case "review plan with a third resource (plan mode)" "first unexpected: # module.eks.aws_eks_node_group.this will be updated in-place" "$T/rplan2" plan
+fail_case "review log that already holds an apply (plan mode)" "a review plan must not contain an apply" "$T/one" plan
 
 echo
 [ "$fails" -eq 0 ] && { echo "test-plan: all $n passed"; exit 0; }

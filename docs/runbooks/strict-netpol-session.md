@@ -25,8 +25,9 @@ the platform policies, then `S4c-strict.sh` starts a manual run of
 terraform-deploy on main with `network_policy_mode=strict`. That run needs the
 same environment approval as any apply. Its plan may change only the vpc-cni
 add-on, in place (the `rds.force_ssl` drift seen on Dec 17 is fixed in the
-RDS module, ZPP-95). The job plans after the approval, so
-S4c checks this from the log after the apply (ZPP-94 moves it before). The
+RDS module, ZPP-95). Since ZPP-94 the run's review job plans before the
+approval: S4c checks that plan first and only then asks you to approve, and
+the apply job refuses any plan that differs from it (keyed fingerprint). The
 order matters: strict mode denies a pod everything until a policy allows it,
 so CoreDNS and Argo CD must have their policies before the switch.
 
@@ -76,7 +77,7 @@ whole session from one network (the EKS endpoint allow-list). Budget about
 | Stage | Proves | Paid |
 |---|---|---|
 | `S0-preflight.sh` | As ZPP-39, plus: `GITOPS_COMMIT` pinned; the dev service CIDR read from `envs/dev/main.tf` and both dev platform policies name its first host as the API server; `AWSCLI_IMAGE` has curl | No |
-| `CONFIRM_HOME_NETWORK=yes S1-deploy.sh` | As ZPP-39, plus the preview shows `NETWORK_POLICY_ENFORCING_MODE = "standard"` and the pinned service CIDR | Starts |
+| `CONFIRM_HOME_NETWORK=yes S1-deploy.sh` | As ZPP-39, plus the preview shows `NETWORK_POLICY_ENFORCING_MODE = "standard"`, the pinned service CIDR and `rds.force_ssl` with `pending-reboot` (ZPP-95); the same checks on the review job's plans before it asks you to approve (ZPP-94) | Starts |
 | `S1b-wait.sh` | Applied plan equals the preview | Yes |
 | `S2-connect.sh` | As ZPP-39, plus: standard mode in the add-on and in every `aws-node` container; the kubernetes Service has the expected address; the two CoreDNS policies installed; a pod resolves an outside name and a Service name | Yes |
 | `S3-users.sh` | As ZPP-39, plus the session policies in `dbadmin` (admin pod: DNS and the database subnets; control pod: anything) | Yes |
@@ -112,7 +113,9 @@ Two stops, both on our scripts, both fail-closed:
 ## If something goes wrong
 
 - S2 DNS check fails: CoreDNS's egress policy does not match this cluster's resolver or API address. Do not switch to strict. Destroy, fix in zen-gitops.
-- S4c stops on the plan: the apply has already run (the job plans after approval, ZPP-94). Read `04c-apply.log`, record it on ZPP-91, then decide: S9, or back to standard with another manual run.
+- S1 or S4c stops on the review plan: nothing has been applied. Reject the run at the approval gate, read `01-review-*.log` or `04c-review.log`, and record it.
+- An apply job fails at "Match the reviewed plan": the state or code changed between review and approval; nothing was applied. Find out what changed before re-running.
+- S4c stops on the apply log: the apply ran. Read `04c-apply.log`, record it on ZPP-91, then decide: S9, or back to standard with another manual run.
 - After S4c, an Application is not Healthy within 5 minutes: strict mode blocks a flow it needs. Read the Application's conditions and the PolicyEndpoints; record on ZPP-90 or ZPP-91. To return to standard, start terraform-deploy again with `network_policy_mode=standard` (or push), then continue or destroy.
 - Inventory or Argo CD shows `open` where `timeout` is expected: record it on ZPP-91 (or ZPP-90 for `argoprobe`) with the masked evidence. Never change policies by hand: self-heal reverts them, and the fix belongs in a zen-gitops pull request.
 - `imdsprobe` receives a token: the hop limit does not hold. Record it on ZPP-91 at once, then S8 and S9.
