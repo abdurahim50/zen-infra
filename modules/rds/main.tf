@@ -58,9 +58,14 @@ resource "aws_db_parameter_group" "this" {
   family      = "postgres${split(".", var.engine_version)[0]}"
   description = "${var.name}: TLS required, connections logged"
 
+  # AWS stores rds.force_ssl with ApplyMethod pending-reboot, while the
+  # provider defaults to immediate: without this every plan shows the
+  # parameter removed and re-added with the same value (ZPP-95). The group is
+  # attached when the instance is created, so the value applies from the start.
   parameter {
-    name  = "rds.force_ssl"
-    value = "1"
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "pending-reboot"
   }
 
   parameter {

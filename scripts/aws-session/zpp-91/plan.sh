@@ -3,12 +3,10 @@
 # exactly what the switch needs. Every change line between "Terraform will
 # perform the following actions:" and "Plan:" must be one of the lines
 # allowed below, in order, and the Plan and Apply lines must agree.
-# Allowed: the vpc-cni mode from standard to strict, alone, or together with
-# the known RDS parameter group drift (ZPP-95: rds.force_ssl removed and
-# re-added with the same value 1, only apply_method differs). Anything else,
-# including any create, destroy, replace or data read, is refused.
-# Remove the RDS case when ZPP-95 is fixed.
-# Prints the reason on failure.
+# Allowed: the vpc-cni mode from standard to strict, and nothing else; any
+# other change, create, destroy, replace or data read is refused. (Until
+# ZPP-95 it also allowed the rds.force_ssl apply_method drift.)
+# Prints the reason on failure, the number of changes (1) on success.
 
 STRICT_PLAN_VPC_CNI='# module.eks.aws_eks_addon.before_nodes["vpc-cni"] will be updated in-place
 ~ resource "aws_eks_addon" "before_nodes" {
@@ -16,16 +14,6 @@ STRICT_PLAN_VPC_CNI='# module.eks.aws_eks_addon.before_nodes["vpc-cni"] will be 
 ~ {
 ~ env = {
 ~ NETWORK_POLICY_ENFORCING_MODE = "standard" -> "strict"'
-STRICT_PLAN_RDS_DRIFT='# module.rds.aws_db_parameter_group.this will be updated in-place
-~ resource "aws_db_parameter_group" "this" {
-- parameter {
-- apply_method = "pending-reboot" -> null
-- name = "rds.force_ssl" -> null
-- value = "1" -> null
-+ parameter {
-+ apply_method = "immediate"
-+ name = "rds.force_ssl"
-+ value = "1"'
 
 check_strict_plan() {
   local f=$1 body changes n
@@ -36,9 +24,8 @@ check_strict_plan() {
   changes=$(awk '/^Terraform will perform the following actions:$/{f=1; next} /^Plan: /{f=0} f' <<< "$body" \
     | grep -E '^[[:space:]]*([~+<-]|# .* (will be|must be) )' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g')
   if [ "$changes" = "$STRICT_PLAN_VPC_CNI" ]; then n=1
-  elif [ "$changes" = "$STRICT_PLAN_VPC_CNI"$'\n'"$STRICT_PLAN_RDS_DRIFT" ]; then n=2
   else
-    echo "plan changes more than the mode (and the known ZPP-95 drift): $(grep -c . <<< "$changes") change line(s); first unexpected: $(diff <(printf '%s\n' "$STRICT_PLAN_VPC_CNI" "$STRICT_PLAN_RDS_DRIFT") <(printf '%s\n' "$changes") | grep -m1 '^>' | cut -c3-)"
+    echo "plan changes more than the mode: $(grep -c . <<< "$changes") change line(s); first unexpected: $(diff <(printf '%s\n' "$STRICT_PLAN_VPC_CNI") <(printf '%s\n' "$changes") | grep -m1 '^>' | cut -c3-)"
     return 1
   fi
   grep -qx "Plan: 0 to add, $n to change, 0 to destroy." <<< "$body" || { echo "Plan line is not 0 to add, $n to change, 0 to destroy"; return 1; }
