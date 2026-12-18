@@ -24,3 +24,11 @@ repos:
     rev: v8.30.0
     hooks:
       - id: gitleaks
+
+  # Workflow lint (ZPP-97): the same actionlint release CI installs. Built
+  # from source by pre-commit (Go is fetched if missing); uses ShellCheck on
+  # run: scripts when shellcheck is on PATH.
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint

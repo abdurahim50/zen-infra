@@ -1,0 +1,22 @@
+# Test fixture for scripts/ci/tests/test-actionlint.sh (ZPP-97). NOT a real
+# workflow: it lives outside .github/workflows so GitHub never runs it. Each
+# mistake below must be reported by actionlint; the test asserts exactly these.
+name: actionlint-fixture
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+  pacakges: read            # 1 permissions: misspelled scope, silently ignored by GitHub
+jobs:
+  bad:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Untrusted input in a script
+        run: echo "${{ github.event.pull_request.title }}"   # 2 expression: script injection
+      - name: Unquoted variable
+        env:
+          NAME: x
+        run: echo $NAME     # 3 shellcheck: SC2086
+      - name: Undefined output
+        run: echo "${{ steps.nope.outputs.value }}"           # 4 expression: unknown step
