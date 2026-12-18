@@ -3,8 +3,9 @@
 # mode needs must exist first (CoreDNS from S2, dbadmin from S3, Argo CD and
 # inventory from S4): strict denies a pod every flow no policy allows. Then a
 # manual run of terraform-deploy (main, envs/dev only, input
-# network_policy_mode=strict) waits for approval in the "dev" environment and
-# changes one thing, the vpc-cni add-on. Afterwards: strict as EKS reports it
+# network_policy_mode=strict): its review job plans first, and this script
+# checks that plan (the vpc-cni add-on and nothing else) before it asks you
+# to approve (ZPP-94); the apply job refuses any other plan by fingerprint. Afterwards: strict as EKS reports it
 # and as aws-node runs it; CoreDNS, Argo CD and inventory still healthy.
 # Re-runnable: a successful run already recorded is checked, not repeated.
 # shellcheck source=lib.sh
@@ -45,6 +46,10 @@ st=""; for _ in $(seq 1 60); do
   case "$st" in waiting|completed) break ;; esac; sleep 5
 done
 if [ "$st" = waiting ]; then
+  why=$(review_plan "$STRICT_RUN" envs/dev "$EV/04c-review.log") || stop "$why: REJECT run $STRICT_RUN at the gate"
+  n=$(check_strict_plan "$EV/04c-review.log" plan) \
+    || stop "review plan: $n: REJECT run $STRICT_RUN at the gate (https://github.com/$REPO/actions/runs/$STRICT_RUN), read $EV/04c-review.log"
+  pass "review plan: one in-place change, the vpc-cni mode to strict (checked before the approval)"
   echo "APPROVE NOW (dev environment): https://github.com/$REPO/actions/runs/$STRICT_RUN"
 fi
 gh run watch "$STRICT_RUN" --repo "$REPO" --exit-status < /dev/null > "$EV/04c-watch.log" 2>&1; s=$?
@@ -57,7 +62,7 @@ jid=$(gh run view "$STRICT_RUN" --repo "$REPO" --json jobs -q '.jobs[] | select(
 gh run view "$STRICT_RUN" --repo "$REPO" --job "$jid" --log < /dev/null > "$EV/04c-apply.log" 2> /dev/null || stop "cannot read the apply log"
 # check_strict_plan (plan.sh): the vpc-cni mode change and nothing else
 # (the rds.force_ssl drift seen on Dec 17 is fixed at the source, ZPP-95).
-n=$(check_strict_plan "$EV/04c-apply.log") || stop "$n: read $EV/04c-apply.log (the apply already ran: record it on ZPP-91, then decide: S9, or back to standard)"
+n=$(check_strict_plan "$EV/04c-apply.log") || stop "$n: read $EV/04c-apply.log (the apply ran: record it on ZPP-91, then decide: S9, or back to standard)"
 pass "manual run $STRICT_RUN: one in-place change, the vpc-cni add-on"
 
 echo "== after the switch"

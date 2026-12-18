@@ -186,3 +186,16 @@ mode_is() {
   got=$(jq -r '[.spec.template.spec.containers[].env // [] | .[] | select(.name == "NETWORK_POLICY_ENFORCING_MODE") | .value] | unique | join(",")' "$ev-aws-node.json")
   [ "$got" = "$want" ] || { echo "aws-node runs with NETWORK_POLICY_ENFORCING_MODE=${got:-unset}, not $want"; return 1; }
 }
+
+# review_plan <run id> <stack> <out file> (ZPP-94): the plan the run's review
+# job showed for <stack> before the approval, read from its log between the
+# REVIEW-PLAN markers. The log is public and already masked by GitHub.
+review_plan() {
+  local run=$1 stack=$2 out=$3 jid
+  jid=$(gh run view "$run" --repo "$REPO" --json jobs -q '.jobs[] | select(.name == "review plan" and .conclusion == "success") | .databaseId' < /dev/null | tail -1)
+  [ -n "$jid" ] || { echo "run $run has no successful review job"; return 1; }
+  gh run view "$run" --repo "$REPO" --job "$jid" --log < /dev/null 2> /dev/null \
+    | sed -E 's/^([^\t]*\t){0,2}[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?//' \
+    | awk -v b="REVIEW-PLAN $stack BEGIN" -v e="REVIEW-PLAN $stack END" '$0 == b {f = 1; next} $0 == e {f = 0} f' > "$out"
+  grep -qE '^(Plan:|No changes)' "$out" || { echo "the review job's log has no plan for $stack"; return 1; }
+}

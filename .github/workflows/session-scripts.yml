@@ -10,6 +10,10 @@
 # service container (pinned by digest, no ports published, trust auth inside
 # it only), so the session's SQL is executed, not just linted.
 #
+# ZPP-94: the same job tests scripts/ci/plan-fingerprint.sh, which
+# terraform-deploy uses to match the reviewed plan, and proves the test
+# fails on a no-op script.
+#
 # No path filter: the job always runs (about a minute), so it can be a
 # required check without a pending-forever status. No cloud credentials.
 # Actions are pinned to full commit SHAs; ShellCheck is a pinned release
@@ -73,6 +77,22 @@ jobs:
 
       - name: Masking tests and checks
         run: bash scripts/aws-session/tests/run-tests.sh
+
+      # The keyed plan fingerprint terraform-deploy uses to match the plan
+      # an approver reviewed (ZPP-94). Proven to fail on a no-op script.
+      - name: Plan fingerprint tests
+        run: |
+          set -uo pipefail
+          shellcheck -x scripts/ci/*.sh scripts/ci/tests/*.sh
+          bash scripts/ci/tests/test-plan-fingerprint.sh
+          # The step shell is bash -e: catch the expected exit 1 explicitly.
+          rc=0
+          out=$(FP_NOOP=1 bash scripts/ci/tests/test-plan-fingerprint.sh) || rc=$?
+          if [ "$rc" -eq 1 ] && grep -qx 'test-plan-fingerprint: 13 of 16 failed' <<< "$out"; then
+            echo "PASS  no-op fingerprint caught (13 of 16)"
+          else
+            echo "FAIL  no-op fingerprint: rc=$rc (want 1, 13 of 16 failed)"; exit 1
+          fi
 
       - name: SQL tests (real PostgreSQL, ZPP-86)
         env:
