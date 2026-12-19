@@ -179,7 +179,7 @@ why=$(check_reach "$EV/07-repoprobe.txt" "gh=200 api=200 example=403 gh22=403 di
   || stop "repo server's egress: $why (record it on ZPP-100; do not change the policies by hand)"
 pass "repo server: tunnels to github.com and api.github.com open (200); example.com and port 22 refused (403); direct 443 and 22 dropped"
 kubectl -n egress-proxy logs deploy/squid < /dev/null > "$EV/07-squid.log" 2>&1
-grep -q 'TCP_DENIED/403 .*CONNECT example\.com:443' "$EV/07-squid.log" || stop "squid's log does not show the refusal of example.com"
+grep -qE 'TCP_DENIED[A-Z_]*/403 .*CONNECT example\.com:443' "$EV/07-squid.log" || stop "squid's log does not show the refusal of example.com"
 pass "squid logged the refusal (TCP_DENIED/403 for CONNECT example.com:443)"
 
 echo "== IMDS: the hop limit holds even where policy allows the path (ZPP-91, ADR-004)"

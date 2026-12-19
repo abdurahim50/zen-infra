@@ -1,6 +1,7 @@
 # ADR-010: Argo CD Git egress through an allow-list proxy, Git over HTTPS with a GitHub App
 
-Status: Accepted (2026-12-17, ZPP-92). Built in follow-up stories; see Plan.
+Status: Accepted (2026-12-17, ZPP-92). Built and proven on kind and on EKS
+(2026-12-18, ZPP-98, ZPP-99, ZPP-100); see Proof.
 
 ## Context
 
@@ -103,6 +104,36 @@ Authentication, which option 1 forces and option 2 favours:
 3. ZPP-100: EKS proof session: Argo CD syncs from zen-gitops through the proxy with
    App credentials, and the repo server cannot reach another public host
    on 443 or 22.
+
+## Proof
+
+- **Kind, on every zen-gitops pull request (ZPP-98, ZPP-99).** The manifest
+  gate runs the proxy and probes it: tunnels to `github.com:443` and
+  `api.github.com:443` open; `example.com:443`, `gist.github.com:443`,
+  `github.com:22` and an in-cluster name refused (403); the repo server's
+  direct 443 and 22 dropped; another argocd pod, and a pod copying the repo
+  server's label in another namespace, get no answer; a pod with no policy
+  is the positive control. Planting `http_access allow all`, or the old
+  TCP 22 policy, fails exactly the checks that should catch it.
+- **Kind rehearsal (ZPP-99, 37/37).** Argo CD synced over HTTPS with the App
+  through the proxy; squid logged `CONNECT github.com:443` (Git) and
+  `CONNECT api.github.com:443` (the App's token exchange).
+- **EKS, strict mode (ZPP-100, 2026-12-18).** The same on the real cluster:
+  root-dev synced over HTTPS with the App; squid logged Argo CD's Git and
+  token tunnels; a pod with the repo server's label got
+  `gh=200 api=200 example=403 gh22=403 direct443=timeout direct22=timeout`
+  while the control pod reached the internet and GitHub SSH; a pod in argocd
+  without Argo CD's labels could not reach the proxy. Session record:
+  `docs/runbooks/egress-proxy-session.md`.
+
+## Lesson: revoking an App key
+
+Proven in the ZPP-99 rehearsal: after a key is deleted in the App settings,
+GitHub issues no new installation token with it, but a token already issued
+stays valid until it expires (up to an hour), and the repo server keeps it in
+memory. To cut access at once: delete the key **and** restart the repo server
+(`kubectl -n argocd rollout restart deploy/argocd-repo-server`), or suspend
+the App's installation.
 
 ## Sources
 
