@@ -55,6 +55,33 @@ As in ZPP-91: 15 minutes not understood, or 2 h 30 after S1, run
   tokens already issued stay valid for up to an hour otherwise (ZPP-99).
 - The rest as in `strict-netpol-session.md`.
 
-## Session record
+## Session record (2026-12-18, 64 minutes)
 
-(Filled in after the session.)
+Scripts from main `ba14a82` (PR #57), zen-gitops at `d448cca`. Same network
+throughout; 64 of 150 minutes; everything destroyed.
+
+| Stage | Result |
+|---|---|
+| S0 | Identity, images (`connect.sh` runs in the probe image), repositories, no deploy key, App credentials present, image signature and SBOM verified |
+| S1, S1b | Review plans as expected (dev 61 to add, shared no changes); approved; 61 added |
+| S2 | 2 nodes; Pod Identity; standard mode; CoreDNS under its own policies; 3360m CPU free (threshold 1300m) |
+| S3 | Both users IAM login only; schema owned by `svc_inventory_migrate`; the admin cannot take the owner role |
+| S4 | Argo CD's 9 policies, `HTTPS_PROXY` set; squid with its 4 policies; the App repository Secret; root-dev Synced/Healthy over HTTPS; squid logged `CONNECT github.com:443` (4) and `api.github.com:443` (1) |
+| S4c | Manual run: one in-place change, vpc-cni to strict; Applications Synced/Healthy under strict |
+| S5, S6 | As in ZPP-91 |
+| S7 | As in ZPP-91 (control open; inventory and argocd probes dropped as expected; start-up window closed at T0), plus: the argocd probe cannot reach the proxy; the repo-server probe `gh=200 api=200 example=403 gh22=403 direct443=timeout direct22=timeout` |
+| S7b | IMDS (GET 401, no token); Pod Security refused a privileged pod; self-heal; AppProject refusals |
+| S8, S9 | 72 masked evidence files clean; 61 destroyed; nothing left; no deploy key on zen-gitops |
+
+Deviations:
+
+1. S7 stopped after every probe had passed, on its squid log check: squid
+   logs a refused CONNECT as `TCP_DENIED_ABORTED/403` when the client closes
+   first, and the check expected `TCP_DENIED/403` only. The line was fixed in
+   the worktree (now on main) and both refusals were in the log.
+2. A full S7 re-run then stopped at R2 with 23505 (duplicate key): the
+   privilege probe and the smoke test write fixed rows, so S7 cannot run
+   twice (ZPP-102). Not a privilege change: the permission check passes
+   before the unique check, and the first run had R2 `rc=0`.
+3. `S7b-rest.sh` (now on main) ran only what had not run, after confirming
+   the first run's egress evidence.
