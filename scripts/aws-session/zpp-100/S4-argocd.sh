@@ -75,7 +75,7 @@ kubectl -n inventory create configmap inventory-db --from-literal=DB_HOST="$PGHO
 kubectl -n inventory create configmap rds-ca --from-file=global-bundle.pem="$HOME/zpp-proof/global-bundle.pem" \
   --dry-run=client -o yaml | kubectl apply -f - > /dev/null || stop "rds-ca ConfigMap"
 kubectl -n inventory create configmap probe-rds-ca --from-file="$HOME/zpp-proof/global-bundle.pem" --dry-run=client -o yaml | kubectl apply -f - > /dev/null || stop "probe CA"
-kubectl -n inventory create configmap probe-scripts --from-file=privs.sh="$(cd "$(dirname "$0")/../zpp-73" && pwd)/privs.sh" \
+kubectl -n inventory create configmap probe-scripts --from-file=privs.sh="$(cd "$(dirname "$0")" && pwd)/privs.sh" \
   --from-file=reach.sh="$(cd "$(dirname "$0")" && pwd)/reach.sh" --dry-run=client -o yaml | kubectl apply -f - > /dev/null || stop "probe scripts"
 # Session only, never in zen-gitops: the probes call STS (public, 443) to show
 # which role they got. Only pods labelled as probes; Argo CD does not track

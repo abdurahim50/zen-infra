@@ -126,6 +126,43 @@ if [ "$rc" -eq 1 ] && [[ $why == *"without TLS"* ]]; then ok "a session without 
 else bad "check_sessions on a non-TLS session: rc=$rc reason=$why"; fi
 kill "$bg" 2> /dev/null; wait "$bg" 2> /dev/null; bg=""
 
+echo "== S7 privilege probe can run twice (ZPP-102)"
+# The item table and runtime grants as the inventory-service migrations make
+# them (V1 to V3, the columns R2 uses), owned by the migration user.
+reset_db || { echo "setup failed"; exit 2; }
+admin "$(< "$Z/sql/s3-schema.sql")" > /dev/null 2>&1
+super "CREATE TABLE inventory.item (
+         id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+         sku varchar(64) NOT NULL UNIQUE, name varchar(200) NOT NULL,
+         quantity integer NOT NULL CHECK (quantity >= 0),
+         item_type varchar(20) NOT NULL, unit_of_measure varchar(20) NOT NULL,
+         status varchar(20) NOT NULL DEFAULT 'ACTIVE');
+       ALTER TABLE inventory.item OWNER TO svc_inventory_migrate;
+       GRANT USAGE ON SCHEMA inventory TO svc_inventory;
+       GRANT SELECT, INSERT, UPDATE ON inventory.item TO svc_inventory;" pharmadb > /dev/null \
+  || { echo "item table setup failed"; exit 2; }
+r2() { sed -n 's/^run R2 "\(.*\)"$/\1/p' "$1"; }
+svc() {  # svc <sql>: prints "rc=<n> sqlstate=<code>" like privs.sh
+  local out rc code
+  out=$("${PS[@]}" -X -At -v VERBOSITY=verbose -v ON_ERROR_STOP=1 -U svc_inventory -d pharmadb -c "$1" < /dev/null 2>&1); rc=$?
+  code=$(sed -n 's/^ERROR:  \([0-9A-Z]\{5\}\):.*/\1/p' <<< "$out" | head -1)
+  echo "rc=$rc sqlstate=${code:-none}"
+}
+NEW=$(r2 "$here/../zpp-100/privs.sh"); OLD=$(r2 "$Z/privs.sh")
+if [ -n "$NEW" ] && [ -n "$OLD" ] && [ "$NEW" != "$OLD" ]; then ok "R2 read from zpp-100/privs.sh and zpp-73/privs.sh"; else bad "could not read both R2 statements"; fi
+a=$(svc "$OLD"); b=$(svc "$OLD")
+if [ "$a" = "rc=0 sqlstate=none" ] && [ "$b" = "rc=1 sqlstate=23505" ]; then ok "before the fix: zpp-73's R2 fails the second time with 23505 (the Dec 18 re-run)"
+else bad "zpp-73 R2 twice: first '$a', second '$b' (want rc=0 then 23505)"; fi
+a=$(svc "$NEW"); b=$(svc "$NEW")
+if [ "$a" = "rc=0 sqlstate=none" ] && [ "$b" = "rc=0 sqlstate=none" ]; then ok "after the fix: zpp-100's R2 passes on the existing item, twice"
+else bad "zpp-100 R2 twice: '$a', '$b' (want rc=0 both times)"; fi
+rows=$(super "SELECT count(*) || '|' || min(quantity) FROM inventory.item WHERE sku = 'ZPP73-1'" pharmadb)
+if [ "$rows" = '1|10' ]; then ok "still one session item, quantity 10 unchanged"; else bad "session item rows|quantity: $rows (want 1|10)"; fi
+super "REVOKE INSERT ON inventory.item FROM svc_inventory" pharmadb > /dev/null
+a=$(svc "$NEW")
+if [ "$a" = "rc=1 sqlstate=42501" ]; then ok "without INSERT, zpp-100's R2 is still refused with 42501, even though the item exists"
+else bad "zpp-100 R2 without INSERT: '$a' (want rc=1 sqlstate=42501)"; fi
+
 super "DROP DATABASE IF EXISTS pharmadb WITH (FORCE)" > /dev/null
 echo
 [ "$fails" -eq 0 ] && { echo "test-sql: $n/$n passed"; exit 0; }
