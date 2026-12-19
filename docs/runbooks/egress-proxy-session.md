@@ -50,6 +50,11 @@ As in ZPP-91: 15 minutes not understood, or 2 h 30 after S1, run
   all (the repo server did not use the proxy).
 - S7 egress probe differs: record it on ZPP-100 with the masked evidence;
   never change policies by hand.
+- S7 stops part-way: fix the cause and run all of S7 again. Since ZPP-102 it
+  is safe to run twice: the privilege probe skips the existing session item
+  (`ON CONFLICT (sku) DO NOTHING`, still refused with 42501 without INSERT)
+  and the smoke test expects the quantity it read first plus 5. `S7b-rest.sh`
+  belongs to the Dec 18 record only.
 - An App key is suspected leaked: delete it in the App settings and restart
   the repo server (`kubectl -n argocd rollout restart deploy/argocd-repo-server`):
   tokens already issued stay valid for up to an hour otherwise (ZPP-99).
@@ -81,7 +86,7 @@ Deviations:
    the worktree (now on main) and both refusals were in the log.
 2. A full S7 re-run then stopped at R2 with 23505 (duplicate key): the
    privilege probe and the smoke test write fixed rows, so S7 cannot run
-   twice (ZPP-102). Not a privilege change: the permission check passes
+   twice (fixed since in ZPP-102). Not a privilege change: the permission check passes
    before the unique check, and the first run had R2 `rc=0`.
 3. `S7b-rest.sh` (now on main) ran only what had not run, after confirming
    the first run's egress evidence.

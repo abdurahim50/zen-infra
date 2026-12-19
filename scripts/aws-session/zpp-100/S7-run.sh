@@ -10,6 +10,8 @@
 # labelled as the repo server opens tunnels through the proxy to the two
 # listed names only, and reaches nothing directly; another argocd pod cannot
 # reach the proxy; squid logs the refusals.
+# ZPP-102: safe to run again. The privilege probe skips the session item if
+# it exists, and the smoke test checks the quantity it read first, plus 5.
 # shellcheck source=lib.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 [ -n "${S6_DONE:-}" ] || stop "run S6 first"
@@ -54,12 +56,13 @@ pass "SELECT and INSERT work; ALTER, CREATE, DELETE on stock history and DROP re
 echo "== smoke test through the Service"
 kubectl -n inventory port-forward svc/inventory 18080:80 > /dev/null 2>&1 & pf=$!; sleep 4
 id=$(curl -fsS -m 10 http://localhost:18080/api/inventory/items | jq -r '.. | objects | select(.sku? == "ZPP73-1") | .id' | head -1)
+before=$(curl -fsS -m 10 "http://localhost:18080/api/inventory/items/${id:-0}" | jq -r '.quantity // empty')
 code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' -d '{"delta":5,"reason":"ZPP-77 session smoke test"}' "http://localhost:18080/api/inventory/items/${id:-0}/adjustments")
 qty=$(curl -fsS -m 10 "http://localhost:18080/api/inventory/items/${id:-0}" | jq -r '.quantity // empty')
 kill "$pf" 2>/dev/null
-echo "item id ${id:-none}; POST $code; quantity ${qty:-none}" | tee "$EV/07-smoke.txt" > /dev/null; show "$EV/07-smoke.txt"
-[ -n "$id" ] && [ "$code" = 201 ] && [ "$qty" = 15 ] || stop "smoke test failed"
-pass "GET finds the item; POST adjustment 201; quantity 10 + 5 = 15"
+echo "item id ${id:-none}; quantity before ${before:-none}; POST $code; quantity ${qty:-none}" | tee "$EV/07-smoke.txt" > /dev/null; show "$EV/07-smoke.txt"
+[ -n "$id" ] && [[ $before =~ ^[0-9]+$ ]] && [ "$before" -ge 10 ] && [ "$code" = 201 ] && [ "$qty" = "$((before + 5))" ] || stop "smoke test failed"
+pass "GET finds the item; POST adjustment 201; quantity $before + 5 = $qty"
 
 echo "== the application's own database sessions"
 admin_sql "$(< "$SQL/s7-sessions.sql")" > "$EV/07-sessions.txt" 2>&1 \
