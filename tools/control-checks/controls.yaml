@@ -50,10 +50,10 @@ controls:
     adr: ADR-003
     ticket: ZPP-27
   - id: LOG-01
-    title: A multi-region CloudTrail trail is logging
+    title: A multi-region CloudTrail trail is logging, with log file validation, KMS encryption and Object Lock in compliance mode for at least 365 days
     check: cloudtrail_trail
-    nist: [AU-2, AU-12]
-    ticket: ZPP-14
+    nist: [AU-2, AU-9, AU-11, AU-12]
+    ticket: ZPP-14, ZPP-112
   - id: DET-01
     title: GuardDuty is enabled
     check: guardduty

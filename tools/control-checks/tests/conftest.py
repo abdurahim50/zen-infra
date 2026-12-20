@@ -101,8 +101,22 @@ def aws() -> Iterator[FakeAws]:
                 encryptionConfiguration={"encryptionType": "KMS", "kmsKey": ecr_key},
             )
         ct = boto3.client("cloudtrail", region_name=REGION)
-        s3.create_bucket(Bucket="trail-logs")
-        ct.create_trail(Name="org-trail", S3BucketName="trail-logs", IsMultiRegionTrail=True)
+        s3.create_bucket(Bucket="trail-logs", ObjectLockEnabledForBucket=True)
+        s3.put_object_lock_configuration(
+            Bucket="trail-logs",
+            ObjectLockConfiguration={
+                "ObjectLockEnabled": "Enabled",
+                "Rule": {"DefaultRetention": {"Mode": "COMPLIANCE", "Days": 365}},
+            },
+        )
+        trail_key = kms.create_key()["KeyMetadata"]["Arn"]
+        ct.create_trail(
+            Name="org-trail",
+            S3BucketName="trail-logs",
+            IsMultiRegionTrail=True,
+            EnableLogFileValidation=True,
+            KmsKeyId=trail_key,
+        )
         ct.start_logging(Name="org-trail")
         boto3.client("guardduty", region_name=REGION).create_detector(Enable=True)
         budgets = boto3.client("budgets", region_name=REGION)

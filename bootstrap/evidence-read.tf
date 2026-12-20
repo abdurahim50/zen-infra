@@ -71,6 +71,14 @@ data "aws_iam_policy_document" "evidence_read" {
     resources = [aws_s3_bucket.state.arn]
   }
 
+  # LOG-01 (ZPP-112): the audit log bucket's lock settings, never its logs
+  # (its bucket policy also denies this role every object read).
+  statement {
+    sid       = "AuditBucketLock"
+    actions   = ["s3:GetBucketObjectLockConfiguration"]
+    resources = [local.trail_bucket_arn]
+  }
+
   # DATA-02: key metadata and rotation status. The ECR key lives in the
   # shared stack, so keys are named by account, not by ARN.
   statement {
