@@ -121,3 +121,20 @@ module "pod_identity_inventory_migrate" {
 
   permissions_boundary_arn = local.permissions_boundary_arn
 }
+
+# Pod Identity for Kyverno's admission controller (ADR-011): it reads image
+# signatures and SBOM attestations from our ECR repositories to decide which
+# pods may run. Read-only, zen-pharma/* only; no database login.
+module "pod_identity_kyverno" {
+  source = "../../modules/pod-identity"
+
+  name                  = "${var.project}-${var.environment}"
+  service               = "kyverno"
+  cluster_name          = module.eks.cluster_name
+  cluster_arn           = module.eks.cluster_arn
+  namespace             = "kyverno"
+  service_account       = "kyverno-admission-controller"
+  ecr_read_repositories = ["zen-pharma/*"]
+
+  permissions_boundary_arn = local.permissions_boundary_arn
+}
