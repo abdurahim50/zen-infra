@@ -20,3 +20,8 @@ output "image_push_role_arn" {
   description = "Role the app repositories assume to push images (store as a secret in those repos)"
   value       = aws_iam_role.image_push.arn
 }
+
+output "rehearsal_ecr_read_role_arn" {
+  description = "Role the Kyverno kind rehearsal assumes to mint a read-only ECR token (ZPP-108)"
+  value       = aws_iam_role.rehearsal_ecr_read.arn
+}

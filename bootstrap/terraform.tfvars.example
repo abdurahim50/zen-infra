@@ -6,3 +6,8 @@ github_owner_id               = "<OWNER_ID>"
 github_repository_id          = "<ZEN_INFRA_REPO_ID>"
 github_backend_repository_id  = "<ZEN_PHARMA_BACKEND_REPO_ID>"
 github_frontend_repository_id = "<ZEN_PHARMA_FRONTEND_REPO_ID>"
+# ZPP-108: the SSO role that may assume the rehearsal ECR read role. Find it
+# with: aws sts get-caller-identity --profile zpp-admin (the "Arn" is the
+# assumed-role form; use the IAM role ARN:
+# arn:aws:iam::<ACCOUNT_ID>:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_<NAME>_<SUFFIX>)
+rehearsal_assumer_arn = "<SSO_ROLE_ARN>"

@@ -22,16 +22,20 @@ locals {
   # ARNs the apply policy denies. The ARNs are built from these names, not
   # read from the role resources, so a pending change to a CI role does not
   # defer this policy document to apply time (ZPP-96, seen in BOOT-94).
+  # The rehearsal role (ZPP-108) is not a CI role, but it gets the same
+  # protection: the apply role may never change it or give it cluster access.
   ci_role_names = {
-    plan       = "zen-infra-plan"
-    apply      = "zen-infra-apply"
-    image_push = "zen-ci-image-push"
+    plan               = "zen-infra-plan"
+    apply              = "zen-infra-apply"
+    image_push         = "zen-ci-image-push"
+    rehearsal_ecr_read = "zen-rehearsal-ecr-read"
   }
 
-  # CI identities that must never appear in an EKS access entry, and that the
-  # apply role may never change. Order kept: plan, apply, image push.
+  # Identities that must never appear in an EKS access entry, and that the
+  # apply role may never change. Order kept: plan, apply, image push,
+  # rehearsal ECR read.
   ci_role_arns = [
-    for k in ["plan", "apply", "image_push"] : "arn:aws:iam::${local.account_id}:role/${local.ci_role_names[k]}"
+    for k in ["plan", "apply", "image_push", "rehearsal_ecr_read"] : "arn:aws:iam::${local.account_id}:role/${local.ci_role_names[k]}"
   ]
 }
 
