@@ -345,12 +345,28 @@ data "aws_iam_policy_document" "apply" {
   }
 
   statement {
-    sid     = "ProtectAlertPath"
+    sid       = "ProtectAlertPath"
+    effect    = "Deny"
+    actions   = ["events:*", "sns:*"]
+    resources = concat(local.alerts_rule_arns, [local.alerts_topic_arn])
+  }
+
+  # ZPP-112: the pipeline never touches the audit trail or its logs. The
+  # bucket and key policies deny the CI roles too (cloudtrail.tf).
+  statement {
+    sid       = "ProtectAuditTrail"
+    effect    = "Deny"
+    actions   = ["cloudtrail:*"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid     = "ProtectAuditLogs"
     effect  = "Deny"
-    actions = ["events:*", "sns:*"]
+    actions = ["s3:*"]
     resources = [
-      local.alerts_rule_arn,
-      local.alerts_topic_arn,
+      local.trail_bucket_arn,
+      "${local.trail_bucket_arn}/*",
     ]
   }
 

@@ -16,6 +16,7 @@ SNS topic. Everything here is in `bootstrap/guardduty.tf`, applied by hand
 | Lambda network logs | Off | No Lambda functions |
 | EBS malware scans | Off | Cost; nodes are short-lived |
 | Runtime monitoring | Off | Needs an agent on every node; revisit for prod |
+| AI Protection, AI Analyst | Off | No Bedrock or SageMaker in this account (set explicitly in ZPP-112) |
 
 Terraform sets every plan explicitly, because a new detector turns on most
 paid plans by default.

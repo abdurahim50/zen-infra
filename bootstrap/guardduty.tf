@@ -6,7 +6,8 @@
 # (CloudTrail management events, VPC flow logs, DNS logs) is always on; EKS
 # audit logs and S3 data events are on; RDS login events, Lambda network
 # logs, EBS malware scans and runtime monitoring are off (cost, and no agent
-# in the dev cluster).
+# in the dev cluster). AI Protection and AI Analyst (added by AWS in 2026,
+# found in ZPP-111) are off: no Bedrock or SageMaker here (ZPP-112).
 #
 # Findings of severity 4 and up (Medium, High, Critical) go from EventBridge
 # to an SNS topic encrypted with its own key, which emails the address in
@@ -23,6 +24,13 @@ locals {
   alerts_rule_arn  = "arn:aws:events:${local.region}:${local.account_id}:rule/${local.findings_rule}"
   alerts_topic_arn = "arn:aws:sns:${local.region}:${local.account_id}:${local.alerts_name}"
 
+  # Rules allowed to publish to the alerts topic: GuardDuty findings, and
+  # changes to the audit trail (cloudtrail.tf, ZPP-112).
+  alerts_rule_arns = [
+    local.alerts_rule_arn,
+    "arn:aws:events:${local.region}:${local.account_id}:rule/${local.trail_changes_rule}",
+  ]
+
   # Plans this stack switches on or off. Base detection is not a feature
   # here: it is always on while the detector is enabled.
   guardduty_features = {
@@ -32,6 +40,8 @@ locals {
     LAMBDA_NETWORK_LOGS    = "DISABLED"
     EBS_MALWARE_PROTECTION = "DISABLED"
     RUNTIME_MONITORING     = "DISABLED"
+    AI_PROTECTION          = "DISABLED"
+    AI_ANALYST             = "DISABLED"
   }
 }
 
@@ -70,7 +80,7 @@ data "aws_iam_policy_document" "alerts_key" {
   }
 
   # EventBridge encrypts the messages it publishes to the topic, and only
-  # for our findings rule.
+  # for our alert rules.
   statement {
     sid       = "EventBridgePublishesFindings"
     actions   = ["kms:GenerateDataKey*", "kms:Decrypt"]
@@ -82,7 +92,7 @@ data "aws_iam_policy_document" "alerts_key" {
     condition {
       test     = "ArnEquals"
       variable = "aws:SourceArn"
-      values   = [local.alerts_rule_arn]
+      values   = local.alerts_rule_arns
     }
   }
 
@@ -135,7 +145,7 @@ data "aws_iam_policy_document" "alerts_topic" {
     condition {
       test     = "ArnEquals"
       variable = "aws:SourceArn"
-      values   = [local.alerts_rule_arn]
+      values   = local.alerts_rule_arns
     }
   }
 
