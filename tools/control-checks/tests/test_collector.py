@@ -13,7 +13,7 @@ import pytest
 
 from control_checks import collector, matrix
 from control_checks.aws import READ_PREFIXES, NotReadOnlyError, ensure_read_only
-from control_checks.collector import ControlsError, load_controls, main, run
+from control_checks.collector import CONTROLS_FILE, ControlsError, load_controls, main, run
 from control_checks.mask import LeakError, assert_clean, mask
 from control_checks.model import Status
 
@@ -113,22 +113,55 @@ def test_the_real_account_id_never_reaches_a_report(aws: FakeAws, tmp_out: Path)
 # ---------- exit codes and known gaps ----------
 
 
-def test_compliant_account_exits_0_and_flags_a_passing_known_gap(aws: FakeAws, tmp_out: Path, capsys: Any) -> None:
+@pytest.fixture
+def gap_controls(tmp_path: Path) -> Path:
+    """controls.yaml with DET-01 marked as a known gap.
+
+    No control is a known gap since ZPP-111; this copy keeps the known-gap
+    behaviour tested.
+    """
+    text = CONTROLS_FILE.read_text()
+    marked = text.replace("ticket: ZPP-111\n", "ticket: ZPP-111\n    known_gap: ZPP-9\n", 1)
+    assert marked != text
+    path = tmp_path / "controls.yaml"
+    path.write_text(marked)
+    return path
+
+
+def test_compliant_account_exits_0_with_no_notes(aws: FakeAws, tmp_out: Path) -> None:
     assert main(["--out", str(tmp_out)], aws=aws) == 0
+    report = json.loads(next(tmp_out.glob("*.json")).read_text())
+    assert report["summary"]["pass"] == report["summary"]["total"]
+    assert all(not r["notes"] for r in report["results"])
+
+
+def test_a_passing_known_gap_is_flagged(aws: FakeAws, tmp_out: Path, gap_controls: Path) -> None:
+    assert main(["--out", str(tmp_out), "--controls", str(gap_controls)], aws=aws) == 0
     report = json.loads(next(tmp_out.glob("*.json")).read_text())
     det = next(r for r in report["results"] if r["id"] == "DET-01")
     assert det["status"] == "PASS" and "remove known_gap" in det["notes"][0]
 
 
-def test_a_known_gap_failing_does_not_fail_the_run(aws: FakeAws, tmp_out: Path) -> None:
+def test_a_known_gap_failing_does_not_fail_the_run(aws: FakeAws, tmp_out: Path, gap_controls: Path) -> None:
     gd = boto3.client("guardduty")
     for d in gd.list_detectors()["DetectorIds"]:
         gd.delete_detector(DetectorId=d)
-    assert main(["--out", str(tmp_out)], aws=aws) == 0
+    assert main(["--out", str(tmp_out), "--controls", str(gap_controls)], aws=aws) == 0
     report = json.loads(next(tmp_out.glob("*.json")).read_text())
     det = next(r for r in report["results"] if r["id"] == "DET-01")
     assert det["status"] == "FAIL" and det["known_gap"] == "ZPP-9" and det["unexpected"] is False
     assert "known gap, ZPP-9" in next(tmp_out.glob("*.md")).read_text()
+
+
+def test_guardduty_off_fails_the_run_since_zpp_111(aws: FakeAws, tmp_out: Path) -> None:
+    # DET-01 is no longer a known gap: a missing detector must fail the run.
+    gd = boto3.client("guardduty")
+    for d in gd.list_detectors()["DetectorIds"]:
+        gd.delete_detector(DetectorId=d)
+    assert main(["--out", str(tmp_out)], aws=aws) == 1
+    report = json.loads(next(tmp_out.glob("*.json")).read_text())
+    det = next(r for r in report["results"] if r["id"] == "DET-01")
+    assert det["status"] == "FAIL" and det["known_gap"] is None and det["unexpected"] is True
 
 
 def test_an_unexpected_fail_fails_the_run(aws: FakeAws, tmp_out: Path) -> None:

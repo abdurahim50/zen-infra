@@ -58,8 +58,7 @@ controls:
     title: GuardDuty is enabled
     check: guardduty
     nist: [SI-4]
-    ticket: ZPP-9
-    known_gap: ZPP-9
+    ticket: ZPP-111
   - id: GOV-01
     title: The monthly budget exists, at most 30 USD, with its 3 alerts
     check: budget
