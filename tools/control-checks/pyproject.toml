@@ -1,0 +1,27 @@
+[project]
+name = "zen-control-checks"
+version = "0.1.0"
+description = "Read-only security evidence collector for the control matrix (ZPP-42)"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+# S101: assert is how pytest tests are written.
+per-file-ignores = { "tests/*" = ["S101", "S106"] }
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["control_checks"]
+
+[[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "botocore.*", "moto"]
+ignore_missing_imports = true

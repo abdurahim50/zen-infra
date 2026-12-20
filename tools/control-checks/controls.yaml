@@ -1,0 +1,68 @@
+# Source of truth for the control matrix (ZPP-42). Each control names the
+# check that proves it (control_checks/checks.py), the NIST SP 800-53 Rev. 5
+# controls it supports (mapped, not certified), the ADR that decided it and
+# the ticket that built it. known_gap: the ticket that will close an expected
+# FAIL; the scheduled run fails only on a FAIL that is not listed here.
+# docs/compliance/control-matrix.md is generated from this file:
+#   python -m control_checks.matrix > ../../docs/compliance/control-matrix.md
+controls:
+  - id: IAM-01
+    title: No IAM users; people sign in only through IAM Identity Center
+    check: iam_no_users
+    nist: [AC-2, IA-2]
+    ticket: ZPP-110
+  - id: IAM-02
+    title: Root user has MFA
+    check: root_mfa
+    nist: [IA-2(1)]
+    ticket: ZPP-14
+  - id: IAM-03
+    title: Root user has no access keys
+    check: root_no_keys
+    nist: [AC-6(5), IA-5]
+    ticket: ZPP-14
+  - id: IAM-04
+    title: The pipeline's apply role is explicitly denied creating long-lived credentials
+    check: apply_role_denies
+    nist: [AC-6, AC-2]
+    adr: ADR-002
+    ticket: ZPP-25
+  - id: IAM-05
+    title: A read-only permission set exists for checks, with 4-hour sessions
+    check: sso_readonly
+    nist: [AC-6, AC-12]
+    ticket: ZPP-82
+  - id: DATA-01
+    title: Terraform state bucket is versioned, KMS-encrypted, private and ACL-free
+    check: state_bucket
+    nist: [SC-28, CP-9, AC-3]
+    ticket: ZPP-19
+  - id: DATA-02
+    title: State and ECR KMS keys rotate automatically
+    check: kms_rotation
+    nist: [SC-12]
+    adr: ADR-003
+    ticket: ZPP-19, ZPP-27
+  - id: SUP-01
+    title: Application ECR repositories use immutable tags, scan on push and KMS
+    check: ecr_repositories
+    nist: [CM-14, SI-7, RA-5]
+    adr: ADR-003
+    ticket: ZPP-27
+  - id: LOG-01
+    title: A multi-region CloudTrail trail is logging
+    check: cloudtrail_trail
+    nist: [AU-2, AU-12]
+    ticket: ZPP-14
+  - id: DET-01
+    title: GuardDuty is enabled
+    check: guardduty
+    nist: [SI-4]
+    ticket: ZPP-9
+    known_gap: ZPP-9
+  - id: GOV-01
+    title: The monthly budget exists, at most 30 USD, with its 3 alerts
+    check: budget
+    nist: [SA-2]
+    adr: ADR-000
+    ticket: ZPP-14
