@@ -68,6 +68,10 @@ the cap is 2 h 30.
   pinned by digest (`docker.io/library/...@sha256:...`): the exception
   matches the exact string. S0 checks it.
 - zen-gitops at `origin/main`, clean, containing `b122027`.
+- To check an image or the account by hand before the session, use the
+  read-only profile: `--profile zpp-readonly` (ZPP-82; see
+  `scripts/aws-session/README.md`, "AWS profiles"). The stages still run as
+  `zpp-admin`.
 - `RERUN_ID` 50563198599 started 2026-12-20: re-runnable until about
   January 18. After that, name a newer rejected run and its dev count.
 

@@ -46,6 +46,17 @@ Session data lives in `$ZPP_SESSION_DIR` (default `~/zpp-proof/zpp70`), never in
 | `session-ip.hash` | First 12 hex characters of the SHA-256 of the public IP at S1, to detect a network change |
 | `evidence/` | Raw evidence. `S7` writes masked copies to `masked/`; only those are shared |
 
+## AWS profiles (ZPP-82, ZPP-83)
+
+Two IAM Identity Center profiles share one SSO sign-in (`aws sso login --profile zpp-admin` signs in both). No other profile can sign in, and no access keys are kept on the workstation.
+
+| Profile | Permission set | Use it for |
+|---|---|---|
+| `zpp-readonly` | `ZppReadOnly` (bootstrap, 4 h sessions, reads only) | Verifying an image (`cosign verify`, `verify-attestation`, its OCI referrers); checking before a session that nothing paid is running; checking after a destroy that nothing is left. It can read our ECR repositories, list EKS clusters, RDS instances, NAT gateways, Elastic IPs, VPC endpoints and secret names, and get `zen-pharma-*` roles. It cannot write, delete, change IAM or read a secret value |
+| `zpp-admin` | `AdministratorAccess` | Deploying, the in-session stages, and destroying |
+
+Reach for `zpp-readonly` first, and switch to `zpp-admin` only for a step that changes something. The session folders up to `zpp-41/` still set `zpp-admin` for every stage; the next session folder runs S0 and the leftover checks as `zpp-readonly`.
+
 ## Running a session
 
 1. Read the runbook first, and run from the network you will stay on.
