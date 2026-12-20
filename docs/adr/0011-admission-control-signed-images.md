@@ -3,6 +3,7 @@
 Status: Accepted (2026-12-19, ZPP-106). Built in ZPP-107 (ECR access) and
 ZPP-41 (policy, rehearsal and EKS proof). Amended 2026-12-20 (ZPP-41): see
 "Amendment" below, which supersedes Decisions 1, 4 and 5 where they differ.
+Proven on dev EKS 2026-12-20: see "EKS proof" below.
 
 ## Context
 
@@ -142,9 +143,9 @@ Pods cannot use the node's instance role: the IMDS hop limit stops them
    read-only ECR token as a Secret in kind only).
 4. ZPP-41: EKS proof session.
 
-## Proof (to be filled in)
+## Proof
 
-To pass on EKS: a signed image from `main` is admitted; an unsigned image,
+Filled in by "EKS proof (2026-12-20)" below. The original target, to pass on EKS: a signed image from `main` is admitted; an unsigned image,
 an image signed by another branch or workflow, an image without the SBOM
 attestation, an image by tag and an image from another registry are
 refused; with Kyverno stopped, a new application pod is refused.
@@ -222,6 +223,37 @@ confirmed before the first apply.
 | Guard: enforcement cannot be switched off by scaling or deleting Kyverno | AC-3, CM-5 (access restrictions for change), SI-7 |
 | Exceptions only in the kyverno namespace, named and time-boxed | CM-7(5), AC-6 |
 | One proxy port and allow-list per client | SC-7(5) (deny by default, allow by exception), AC-4 |
+
+## EKS proof (2026-12-20, ZPP-41 step 4)
+
+One paid session on dev EKS (runbook `docs/runbooks/kyverno-session.md`,
+scripts `scripts/aws-session/zpp-41/`, zen-infra main `1c8d6bf`, zen-gitops
+`b122027`): the ZPP-100 session as a full regression with Kyverno
+enforcing, plus a Kyverno stage (S7k). 56 of 150 minutes, every stage passed
+on its first run, everything destroyed. Results are in Jira ZPP-41 comment
+10330; the masked evidence stays local.
+
+What was still to prove after kind, now proven on EKS:
+- **Registry access:** Kyverno's AWS credential helper used its Pod Identity role (the association to `zen-pharma-dev-kyverno-pod`; the agent's credentials URI and token in its pod; no pull Secret), and ECR answered: our images were admitted.
+- **Network path:** squid's log for Kyverno's pod shows tunnels only to the layer bucket and Sigstore TUF (status 200), nothing refused, and no ECR name: ECR went to the interface endpoints (NO_PROXY).
+- **Webhook ingress:** the API server called the webhook under the dev rule in standard and in strict mode. The control plane's 2 network interfaces sit in 2 subnets; their ranges are kept out of this repository and will narrow the rule in zen-gitops (follow-up).
+- **Bootstrap order:** squid, Kyverno, the guard, the policy (created before any workload, and refusing a public image), the session exception, then Argo CD. Argo CD's migration Job and Deployment were created after the policy and admitted with the image pinned in zen-gitops.
+- **Session exception:** it admitted only the named probe pods with the pinned images; it was deleted at teardown and a probe pod was refused again.
+
+Proven again on EKS, as on kind:
+- **Admitted:** inventory-service as deployed; the newest main images of notification-service and pharma-ui.
+- **Refused:** an image by tag, another service's digest under a repository (a signer mismatch), a public image, a public init container beside ours, and an unlisted image under a probe's name.
+- **Out of scope:** kube-system.
+- **The guard:** refused scaling to 0, and deleting the Deployment or the namespace (server dry runs).
+- **An outage** (nodes cordoned, Kyverno's pod deleted, replicas 1): all 12 webhooks kept, our signed image refused because the webhook could not answer, kube-system admitted, the running inventory pod untouched; Kyverno recovered by itself.
+- **No regression:** the ZPP-100 checks (database privileges and logins, network policies under strict, the egress proxy split, IMDS, Pod Security, self-heal, the AppProject) passed unchanged under enforcement.
+
+Not tested directly, and why: an image signed by another branch, and an
+image with a signature but no SBOM attestation. We have no such images, and
+making them means signing outside the pipeline. The policy's exact signer
+(workflow on `refs/heads/main`) and its attestation requirement were checked
+by the gate's policy checks (zen-gitops `ci/check-kyverno-policy.py`), and
+the signer mismatch above shows the signer is enforced per repository.
 
 ## Sources
 

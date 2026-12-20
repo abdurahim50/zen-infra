@@ -101,6 +101,29 @@ first.
   also expires 3 hours after it was made, and goes with the cluster.
 - The rest as in `egress-proxy-session.md`.
 
+## Session record (2026-12-20, 56 minutes)
+
+Scripts from main `1c8d6bf` (PR #66), zen-gitops at `b122027`, re-run
+50563198599. Same network throughout; 56 of 150 minutes; everything
+destroyed. Every stage passed on its first run.
+
+| Stage | Result |
+|---|---|
+| S0 | Identity, images, repositories, App credentials; Kyverno files build; the exception accepts the probes; image `159d4b900922` verifies, 2 Sigstore bundles in OCI referrers |
+| S1, S1b | Review plans as expected (dev 68 to add, shared no changes); approved; 68 added in 15 minutes |
+| S2 | 2 nodes; exactly 3 Pod Identity associations (Kyverno's included); standard mode; CoreDNS under its policies; 3360m CPU free (threshold 1400m) |
+| S3 | As in ZPP-100 |
+| S4 | squid with 5 policies; Kyverno with 7 and the guard bound with Deny; the webhook reachable; the policy (15:37:15Z) refusing a public image; the exception admitting only named probes; root-dev Synced/Healthy |
+| S4c | Strict (one in-place vpc-cni change); Kyverno still decides under strict |
+| S5, S6 | As in ZPP-100, under enforcement; the Job (15:38:12Z) and the Deployment (15:38:18Z) admitted after the policy |
+| S7 | As in ZPP-100, under enforcement |
+| S7k | All 8 parts passed: 2 control-plane interfaces in 2 subnets (saved locally); the admission matrix; Pod Identity; the guard; the outage (12 webhooks kept, our image refused, kube-system admitted, the inventory pod untouched); squid: the layer bucket (2) and Sigstore TUF (2) only; the exception deleted |
+| S8, S9 | 96 masked evidence files clean; 68 destroyed; nothing left, including the interface endpoints and Kyverno's role |
+
+Found while building, before the session: the copied S4c expected
+squid's old 4 NetworkPolicies (now 5); unfixed, the session would have
+stopped there.
+
 ## After the session
 
 - Narrow `allow-webhook-from-api-server` (zen-gitops
