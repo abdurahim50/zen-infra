@@ -1,6 +1,6 @@
 # ADR-006: Container image standard
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-19: exception deadlines by severity and reachability)
 - Date: 2026-11-22
 - Deciders: Platform Engineering
 
@@ -91,7 +91,7 @@ Chosen: **B**. Trivy (the version already pinned in CI) scans every image with `
 Exceptions:
 
 - Live in `.trivyignore.yaml` next to the Dockerfile, passed with `--ignorefile`.
-- Each entry has the vulnerability `id`, a `statement` naming the ticket and the reason, and an `expired_at` date no more than 90 days out. After that date Trivy stops ignoring the finding and the build fails again, so no exception is permanent.
+- Each entry has the vulnerability `id`, a `statement` naming the ticket and the reason, and an `expired_at` date no more than 90 days out, and no later than the deadline table in the amendment below allows. After that date Trivy stops ignoring the finding and the build fails again, so no exception is permanent.
 - The YAML ignore file is marked experimental by Trivy. The pinned Trivy version protects us from format changes; a Trivy upgrade PR must re-test the ignore file.
 - Exceptions are reviewed at every sprint review.
 
@@ -125,6 +125,31 @@ Chosen: **Node.js 24** for the notification runtime and the front-end build stag
 ### 9. Java and Spring Boot versions
 
 Chosen: the services are written new on **Java 21** and on the newest **Spring Boot** line that has open source support when each service is started, confirmed on spring.io and recorded in the service README. No service starts on a framework line that is already out of open source support. Spring Boot is then kept current through Dependabot (`maven` ecosystem) pull requests, under the same build and scan gate.
+
+## Amendment (2026-12-19): exception deadlines by severity and reachability (ZPP-105)
+
+Section 4 capped every exception at 90 days and left the actual date to judgement: ZPP-80 got Jan 15, the squid image (ZPP-98) Jan 31. Images we only deploy, such as squid, are not built by our pipelines, so their exception lived in a kustomization comment that nothing enforces. And both early re-checks found something weeks before the date: two new CVEs in the same packages (ZPP-85) and an already published fix (ZPP-101).
+
+| Option | Notes |
+|---|---|
+| **A. Deadline by severity and by whether the vulnerable code runs** (chosen) | Shorter life where the risk is real; a longer one only where it is shown that the code cannot run |
+| B. Deadline by severity only | Simple, but treats an unused binary like the running service |
+| C. Keep the 90-day cap only | Dates stay a judgement call |
+
+Chosen: **A**. The maximum life of an exception, from the day it is accepted:
+
+| Severity (Trivy) | The vulnerable code runs, or may | The vulnerable code never runs |
+|---|---|---|
+| CRITICAL | 7 days | 30 days |
+| HIGH | 30 days | 60 days |
+
+- **"Never runs"** must be shown, not assumed: the binary or library is not the container's command or a dependency of it (for example, the command is overridden), and the container is non-root, read-only and without capabilities, so reaching it needs code execution in the container first. Anything else counts as "runs, or may".
+- **What an exception states:** the vulnerability IDs, the package and the fixed version, the ticket, which column of the table applies and why, and the expiry date. For images we build, that is the `.trivyignore.yaml` entry (Trivy enforces `expired_at`). For images we only deploy, it is a comment next to the image digest, and the ticket carries the due date with the label `exception-expiry`, so it shows at every sprint review.
+- **Half-way re-check:** a read-only check (like CHK-85 and CHK-101) runs at about half the exception's life: is there a fixed image or package, and are there new findings the exception does not cover?
+- **At the deadline:** fix it, or decide at the sprint review. Never extend silently. An extension is a new exception, with a new ticket and the same table.
+- 90 days remains the hard cap.
+
+Applied to the two past cases: the pharma-ui BusyBox CVE (ZPP-80; HIGH, BusyBox is the image's shell and could run) would have had 30 days; it was fixed on 2026-12-18 (ZPP-85). The squid image's Pebble findings (ZPP-98; HIGH, the command is overridden so Pebble never runs) would have had 60; the 45 days chosen fit, and the fix landed on 2026-12-19 (ZPP-101).
 
 ## Cost and operating model
 
@@ -160,7 +185,7 @@ To be proven in ZPP-47, ZPP-48 and ZPP-49, with evidence in each ticket and a po
 | Minimal runtime images, no shell | CM-7 | Play 19 (secure containers: hardening) |
 | Tag plus digest pinning, updates by PR | CM-2, CM-3, SR-11 | Play 19 (immutable containers), Play 21 (third-party risk) |
 | Numeric non-root UID, read-only filesystem, no capabilities | AC-6, CM-6 | Play 19 (no root, least privilege) |
-| Vulnerability gate with dated exceptions | RA-5, SI-2 | Play 19 (scan; block by severity), Play 20 (pipeline control gates) |
+| Vulnerability gate with exceptions dated by severity and reachability | RA-5, SI-2, CA-5 | Play 19 (scan; block by severity), Play 20 (pipeline control gates) |
 | SBOM for every image | CM-8, SR-4 | Play 20 and Play 21 (automatic SBOM creation) |
 | No secrets in images | IA-5, SC-28 | Play 19 (no embedded clear-text secrets) |
 | No end-of-life runtimes or frameworks; kept current by PR | SA-22, SI-2 | Play 21 (third-party risk) |
