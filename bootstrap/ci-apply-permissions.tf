@@ -333,6 +333,27 @@ data "aws_iam_policy_document" "apply" {
     resources = [aws_kms_key.state.arn]
   }
 
+  # ZPP-111: the pipeline never touches threat detection or its alert path.
+  # The apply role has no allow for these services today; the deny keeps it
+  # that way if a broader allow is added later. The alert topic's key and
+  # topic policies deny the CI roles too (guardduty.tf).
+  statement {
+    sid       = "ProtectThreatDetection"
+    effect    = "Deny"
+    actions   = ["guardduty:*"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid     = "ProtectAlertPath"
+    effect  = "Deny"
+    actions = ["events:*", "sns:*"]
+    resources = [
+      local.alerts_rule_arn,
+      local.alerts_topic_arn,
+    ]
+  }
+
   statement {
     sid       = "NoAccountChanges"
     effect    = "Deny"

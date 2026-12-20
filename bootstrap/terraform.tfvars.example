@@ -15,3 +15,6 @@ rehearsal_assumer_arn = "<SSO_ROLE_ARN>"
 # Find it with: aws identitystore list-users --identity-store-id <STORE_ID>
 #   --profile zpp-admin (STORE_ID from: aws sso-admin list-instances)
 readonly_principal_id = "<IDENTITY_CENTER_USER_ID>"
+# ZPP-111: where GuardDuty alerts (severity 4 and up) are emailed. AWS sends
+# a confirmation link to this address after the apply.
+alert_email = "<YOUR_EMAIL>"

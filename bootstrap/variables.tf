@@ -60,3 +60,14 @@ variable "readonly_principal_id" {
     error_message = "readonly_principal_id must be an IAM Identity Center user ID (a UUID, optionally with a 10-character prefix)."
   }
 }
+
+variable "alert_email" {
+  description = "Email address that receives GuardDuty alerts (ZPP-111). Personal data: kept out of git, never printed."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^[^@[:space:]]+@[^@[:space:]]+\\.[A-Za-z]{2,}$", var.alert_email))
+    error_message = "alert_email must be an email address."
+  }
+}
