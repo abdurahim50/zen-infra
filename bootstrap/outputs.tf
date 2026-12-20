@@ -30,3 +30,8 @@ output "readonly_permission_set_name" {
   description = "SSO permission set for read-only checks (ZPP-82): use it as sso_role_name in the zpp-readonly CLI profile"
   value       = aws_ssoadmin_permission_set.readonly.name
 }
+
+output "evidence_read_role_arn" {
+  description = "Role the scheduled control checks assume through OIDC (ZPP-42): store as the evidence environment's AWS_EVIDENCE_ROLE_ARN secret"
+  value       = aws_iam_role.evidence_read.arn
+}
