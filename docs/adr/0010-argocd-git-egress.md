@@ -1,6 +1,7 @@
 # ADR-010: Argo CD Git egress through an allow-list proxy, Git over HTTPS with a GitHub App
 
-Status: Accepted (2026-12-17, ZPP-92). Built and proven on kind and on EKS
+Status: Accepted (2026-12-17, ZPP-92); amended 2026-12-20 (ZPP-41, a second
+client on its own port). Built and proven on kind and on EKS
 (2026-12-18, ZPP-98, ZPP-99, ZPP-100); see Proof.
 
 ## Context
@@ -134,6 +135,20 @@ stays valid until it expires (up to an hour), and the repo server keeps it in
 memory. To cut access at once: delete the key **and** restart the repo server
 (`kubectl -n argocd rollout restart deploy/argocd-repo-server`), or suspend
 the App's installation.
+
+## Amendment (2026-12-20): a second client, Kyverno (ZPP-41)
+
+Squid now serves two clients, each on its own port with its own allow-list
+(ADR-011 amendment): **3128** for the Argo CD repo server (`github.com`,
+`api.github.com`, unchanged) and **3129** for Kyverno's admission controller
+(ECR's S3 layer bucket and `tuf-repo-cdn.sigstore.dev`; on kind also the ECR
+service names, which dev reaches through interface endpoints). Squid tells
+the clients apart by the port they connect to (`myportname`), and the
+egress-proxy NetworkPolicies let each client reach only its own port. The
+same rules still hold for both: CONNECT on 443 only, exact names, no
+reverse lookup, public addresses only. Proven in the gate with live probes
+(each client refused the other's port and names; Kyverno has no direct
+egress) and in the Kyverno kind rehearsal (squid's log).
 
 ## Sources
 

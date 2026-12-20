@@ -1,7 +1,8 @@
 # ADR-011: Admission control: only signed images run in application namespaces
 
 Status: Accepted (2026-12-19, ZPP-106). Built in ZPP-107 (ECR access) and
-ZPP-41 (policy, rehearsal and EKS proof).
+ZPP-41 (policy, rehearsal and EKS proof). Amended 2026-12-20 (ZPP-41): see
+"Amendment" below, which supersedes Decisions 1, 4 and 5 where they differ.
 
 ## Context
 
@@ -157,12 +158,78 @@ refused; with Kyverno stopped, a new application pod is refused.
 | SBOM attestation required | SR-4 (provenance), CM-8 |
 | Fail closed | SC-24 (fail in known state) |
 
+## Amendment (2026-12-20): what building and rehearsing it changed (ZPP-41, ZPP-108)
+
+Each change was decided in Jira ZPP-41 (comments 10319 to 10326, options
+offered, the recommended one chosen) and is in zen-gitops main
+(#22 platform/kyverno, #23 the policy, #24 the rehearsal) and zen-infra
+(#64 the rehearsal role).
+
+**Corrections to the Context and Options**
+
+- Kyverno 1.20 still serves the legacy ClusterPolicy and kyverno.io
+  PolicyException types, **deprecated**, not removed (the v1.20.0
+  install.yaml has their CRDs, and the API server warns on use). Nothing here
+  uses them. `kubectl ... policyexception` resolves to the deprecated kind:
+  scripts and runbooks name `policyexceptions.policies.kyverno.io` in full.
+- "Admission does not call Sigstore" (Options, Consequences) is wrong for
+  Kyverno 1.20: keyless verification always starts a Sigstore TUF client
+  (`pkg/image/verifiers/ivpol/cosign/opts.go`), even with a pinned trusted
+  root. The pinned root still decides trust; TUF affects availability only.
+  No transparency-log call is made: the bundles carry their proofs.
+- Image layers, and with them signature and SBOM data, come from ECR's S3
+  layer bucket (`prod-us-east-1-starport-layer-bucket`). The gateway
+  endpoint reaches it at public S3 addresses, which Decision 4's "443 to
+  the endpoints only" would have blocked.
+
+**Changed decisions**
+
+| | Was | Now |
+|---|---|---|
+| 1. Install | Chart render; policies synced by Argo CD | The unmodified release `install.yaml` plus Kustomize (SHA-256 pinned, checked against the release's signed checksums), admission controller only (background, cleanup and reports controllers removed), images by digest with Kyverno's release signature checked. The policy is applied by the session bootstrap too, never by Argo CD: a sync or prune cannot remove it, and Argo CD holds no rights on Kyverno kinds |
+| 2. Policy | Our ECR, digest, main workflow, SBOM | The same, plus: one exact signer per service (inventory-service only by `inventory-ci.yml`, notification-service by `notification-ci.yml`, pharma-ui by `ui-ci.yml`); every container, init and ephemeral image in scope; the account number is not pinned in git (exact repository names and signers instead; a copy in another account is still our signed bytes); pin the account before prod |
+| 3. Failure mode | Fail closed | Fail closed, **and a native guard**: Kyverno deletes all its webhook configurations when its Deployment is scaled to 0 or deleted (`pkg/webhooks/server.go`, `IsGoingDown`), which silently admitted anything in the rehearsal. The ValidatingAdmissionPolicy `kyverno-stays-up`, enforced by the API server with no webhook, refuses scaling the controller below 1 and deleting it or its namespace while bound. Uninstalling means deleting the binding first, deliberately. An outage (pod gone, replicas 1) keeps the webhooks and fails closed |
+| 4. Network path | 443 to the ECR endpoints only | ECR API and DKR through the interface endpoints (NO_PROXY); S3 and Sigstore TUF through the egress proxy on **its own port, 3129**, with its own allow-list (the layer bucket and `tuf-repo-cdn.sigstore.dev`); the repo server keeps 3128 and GitHub. Each client may reach only its own port (NetworkPolicy, ADR-010 amendment). No Kyverno pod reaches a public address |
+| 5. Trusted root | Pinned, no runtime call | Pinned (SHA-256 in zen-gitops, equal to the TUF-verified copy), with the TUF client reaching Sigstore through the proxy for availability |
+| 6. Session exceptions | Exception for named pods and digests | Exceptions honoured **only in the kyverno namespace** (`--exceptionNamespace`): the aggregated admin role includes policyexceptions, so a namespace admin could otherwise exempt their own namespace. `scripts/kyverno-probe-exception.sh` prints it (named pods, listed digests, 3 h expiry). `expiresAt` is a backstop only: Kyverno re-reads exceptions when a policy or exception changes, so the session deletes the exception at teardown and checks a probe pod is refused afterwards |
+
+**Rehearsal access.** The kind rehearsal pulls with a token from
+`zen-rehearsal-ecr-read` (ZPP-108, bootstrap): assumed only by the SSO role in
+git-ignored tfvars, 1 h sessions, ECR read on `zen-pharma/*` only, and in the
+apply role's denies. A token from the admin session could push.
+
+**Proof so far (kind, REH-41 v6, 25/25, 2026-12-20).** With the newest main
+image of each service:
+- **Admitted:** all three, each verified against its own workflow, with the signature and the CycloneDX SBOM attestation checked against the pinned root.
+- **Refused:** an image by tag, another service's digest under a repository, a public image, a public init container.
+- **Out of scope:** kube-system.
+- **The exception:** admits only its pod; deleting it takes effect within about 1 s; one created already expired admits nothing.
+- **The guard:** refuses scaling Kyverno to 0, and deleting it or its namespace.
+- **An outage:** the webhooks stay, our image is refused, kube-system works.
+- **Network path:** squid's log shows Kyverno tunnelled only to our ECR registry, the layer bucket and Sigstore TUF, with nothing refused.
+
+**Still to prove on EKS (step 4).** Pod Identity through Kyverno's AWS
+credential helper; the ECR interface endpoints with NO_PROXY; the dev
+webhook ingress rule (the VPC range, to be narrowed); the bootstrap order
+(squid, Kyverno, guard, policy, then Argo CD's applications); the session
+exception's deletion at teardown. The interface endpoint hourly rate is
+confirmed before the first apply.
+
+**Controls added**
+
+| Decision | NIST SP 800-53 Rev. 5 |
+|---|---|
+| Guard: enforcement cannot be switched off by scaling or deleting Kyverno | AC-3, CM-5 (access restrictions for change), SI-7 |
+| Exceptions only in the kyverno namespace, named and time-boxed | CM-7(5), AC-6 |
+| One proxy port and allow-list per client | SC-7(5) (deny by default, allow by exception), AC-4 |
+
 ## Sources
 
-Checked 2026-12-19:
+Checked 2026-12-19; Kyverno source read at v1.20.0 (commit f666af06) on
+2026-12-19 and 2026-12-20 for the amendment:
 
 - [Kyverno releases (1.20 supported, Kubernetes 1.34 to 1.37)](https://kyverno.io/docs/releases/)
-- [Announcing Kyverno 1.19 (ClusterPolicy deprecated, removed in 1.20)](https://kyverno.io/blog/2026/08/20/announcing-kyverno-release-1.19)
+- [Announcing Kyverno 1.19 (ClusterPolicy deprecated; still served in 1.20, see the amendment)](https://kyverno.io/blog/2026/08/20/announcing-kyverno-release-1.19)
 - [Kyverno ImageValidatingPolicy (attestors, TUF root, credentials)](https://kyverno.io/docs/policy-types/image-validating-policy/)
 - [AWS PrivateLink pricing](https://aws.amazon.com/privatelink/pricing/)
 - [Sigstore: Cosign signing overview](https://docs.sigstore.dev/cosign/signing/overview/)
