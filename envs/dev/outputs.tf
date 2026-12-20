@@ -50,3 +50,8 @@ output "inventory_migrate_pod_role_name" {
   description = "Pod Identity role for the inventory migration Job"
   value       = module.pod_identity_inventory_migrate.role_name
 }
+
+output "kyverno_pod_role_name" {
+  description = "Kyverno admission controller's Pod Identity role, for policy simulation (ADR-011)"
+  value       = module.pod_identity_kyverno.role_name
+}
