@@ -155,6 +155,9 @@ data "aws_iam_policy_document" "alerts_topic" {
     }
   }
 
+  # A topic policy accepts only the 11 actions SNS lists for topic
+  # policies; sns:Unsubscribe is not one of them (BOOT-111 failed on it).
+  # The apply role's IAM policy denies sns:* on this topic as well.
   statement {
     sid    = "CiRolesCannotChangeAlerts"
     effect = "Deny"
@@ -162,9 +165,9 @@ data "aws_iam_policy_document" "alerts_topic" {
       "sns:DeleteTopic",
       "sns:SetTopicAttributes",
       "sns:Subscribe",
-      "sns:Unsubscribe",
       "sns:RemovePermission",
       "sns:AddPermission",
+      "sns:PutDataProtectionPolicy",
     ]
     resources = [local.alerts_topic_arn]
     principals {
