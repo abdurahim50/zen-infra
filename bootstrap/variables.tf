@@ -50,3 +50,13 @@ variable "rehearsal_assumer_arn" {
     error_message = "rehearsal_assumer_arn must be the ARN of an IAM Identity Center (SSO) role."
   }
 }
+
+variable "readonly_principal_id" {
+  description = "IAM Identity Center user ID that gets the ZppReadOnly permission set in this account (ZPP-82). An identifier of your directory: kept out of git."
+  type        = string
+
+  validation {
+    condition     = can(regex("^([0-9a-f]{10}-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.readonly_principal_id))
+    error_message = "readonly_principal_id must be an IAM Identity Center user ID (a UUID, optionally with a 10-character prefix)."
+  }
+}
