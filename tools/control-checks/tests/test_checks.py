@@ -100,6 +100,32 @@ def _break_trail(aws: FakeAws) -> None:
     boto3.client("cloudtrail").stop_logging(Name="org-trail")
 
 
+def _break_trail_validation(aws: FakeAws) -> None:
+    boto3.client("cloudtrail").update_trail(Name="org-trail", EnableLogFileValidation=False)
+
+
+def _break_trail_kms(aws: FakeAws) -> None:
+    boto3.client("cloudtrail").update_trail(Name="org-trail", KmsKeyId="")
+
+
+def _unlocked_trail_bucket(aws: FakeAws) -> None:
+    s3 = boto3.client("s3")
+    s3.create_bucket(Bucket="trail-logs-unlocked")
+    boto3.client("cloudtrail").update_trail(Name="org-trail", S3BucketName="trail-logs-unlocked")
+
+
+def _lock(mode: str, days: int) -> dict[str, object]:
+    return {"ObjectLockEnabled": "Enabled", "Rule": {"DefaultRetention": {"Mode": mode, "Days": days}}}
+
+
+def _governance_lock(aws: FakeAws) -> None:
+    boto3.client("s3").put_object_lock_configuration(Bucket="trail-logs", ObjectLockConfiguration=_lock("GOVERNANCE", 365))
+
+
+def _short_lock(aws: FakeAws) -> None:
+    boto3.client("s3").put_object_lock_configuration(Bucket="trail-logs", ObjectLockConfiguration=_lock("COMPLIANCE", 90))
+
+
 def _break_guardduty(aws: FakeAws) -> None:
     gd = boto3.client("guardduty")
     for d in gd.list_detectors()["DetectorIds"]:
@@ -159,6 +185,11 @@ BROKEN: list[tuple[str, Callable[[FakeAws], None], str]] = [
     ("ecr_repositories", _break_ecr_scan, "zen-pharma/pharma-ui (no scan on push)"),
     ("ecr_repositories", _break_ecr_aes, "zen-pharma/new-service (not KMS-encrypted)"),
     ("cloudtrail_trail", _break_trail, "no multi-region trail logging"),
+    ("cloudtrail_trail", _break_trail_validation, "log file validation off"),
+    ("cloudtrail_trail", _break_trail_kms, "logs not KMS-encrypted"),
+    ("cloudtrail_trail", _unlocked_trail_bucket, "log bucket has no Object Lock"),
+    ("cloudtrail_trail", _governance_lock, "lock is GOVERNANCE, not COMPLIANCE"),
+    ("cloudtrail_trail", _short_lock, "lock is 90 days, want at least 365"),
     ("guardduty", _break_guardduty, "no enabled GuardDuty detector"),
     ("budget", _break_budget_limit, "limit is 300 USD"),
     ("budget", _break_budget_missing, "budget zpp-monthly not found"),

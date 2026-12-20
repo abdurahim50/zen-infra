@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from botocore.exceptions import ClientError
+
 from .aws import Aws
 from .model import Outcome, Status
 
@@ -27,6 +29,8 @@ BUDGET_MAX_USD = 30.0
 BUDGET_MIN_ALERTS = 3  # ZPP-14: alerts at 15, 24 and 30 USD
 READONLY_PERMISSION_SET = "ZppReadOnly"
 READONLY_SESSION = "PT4H"
+# Audit logs (ZPP-112): locked in compliance mode for at least this long.
+TRAIL_MIN_RETENTION_DAYS = 365
 # Identity actions the pipeline's apply role must be explicitly denied (ADR-002).
 APPLY_DENIED_ACTIONS = ("iam:CreateUser", "iam:CreateAccessKey", "iam:CreateLoginProfile")
 
@@ -141,11 +145,52 @@ def ecr_repositories(aws: Aws) -> Outcome:
 
 @check("cloudtrail_trail")
 def cloudtrail_trail(aws: Aws) -> Outcome:
+    """A multi-region trail is logging, validated, KMS-encrypted and locked (ZPP-112).
+
+    Passes when at least one trail meets every condition; otherwise lists
+    what the logging multi-region trail(s) lack.
+    """
     trails = aws.call("cloudtrail", "describe_trails")["trailList"]
-    for t in trails:
-        if t.get("IsMultiRegionTrail") and aws.call("cloudtrail", "get_trail_status", Name=t["TrailARN"]).get("IsLogging"):
-            return _ok("a multi-region trail is logging")
-    return _fail(f"no multi-region trail logging ({len(trails)} trail(s)); only the 90-day event history exists")
+    logging = [
+        t
+        for t in trails
+        if t.get("IsMultiRegionTrail") and aws.call("cloudtrail", "get_trail_status", Name=t["TrailARN"]).get("IsLogging")
+    ]
+    if not logging:
+        return _fail(f"no multi-region trail logging ({len(trails)} trail(s)); only the 90-day event history exists")
+    gaps = []
+    for t in logging:
+        why = []
+        if not t.get("LogFileValidationEnabled"):
+            why.append("log file validation off")
+        if not t.get("KmsKeyId"):
+            why.append("logs not KMS-encrypted")
+        why.extend(_bucket_lock_problems(aws, t["S3BucketName"]))
+        if not why:
+            return _ok(
+                "a multi-region trail is logging with log file validation, KMS encryption "
+                f"and Object Lock in compliance mode for at least {TRAIL_MIN_RETENTION_DAYS} days"
+            )
+        gaps.append("; ".join(why))
+    return _fail("multi-region trail logging, but " + " | ".join(gaps))
+
+
+def _bucket_lock_problems(aws: Aws, bucket: str) -> list[str]:
+    try:
+        lock = aws.call("s3", "get_object_lock_configuration", Bucket=bucket)["ObjectLockConfiguration"]
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == "ObjectLockConfigurationNotFoundError":
+            return ["log bucket has no Object Lock"]
+        raise
+    if lock.get("ObjectLockEnabled") != "Enabled":
+        return ["log bucket has no Object Lock"]
+    retention = lock.get("Rule", {}).get("DefaultRetention", {})
+    if retention.get("Mode") != "COMPLIANCE":
+        return [f"log bucket lock is {retention.get('Mode', 'not set by default')}, not COMPLIANCE"]
+    days = retention.get("Days") or 365 * retention.get("Years", 0)
+    if days < TRAIL_MIN_RETENTION_DAYS:
+        return [f"log bucket lock is {days} days, want at least {TRAIL_MIN_RETENTION_DAYS}"]
+    return []
 
 
 @check("guardduty")

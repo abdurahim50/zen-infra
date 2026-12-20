@@ -17,6 +17,6 @@ will close it.
 | DATA-01 | Terraform state bucket is versioned, KMS-encrypted, private and ACL-free | SC-28, CP-9, AC-3 | - | ZPP-19 | - |
 | DATA-02 | State and ECR KMS keys rotate automatically | SC-12 | ADR-003 | ZPP-19, ZPP-27 | - |
 | SUP-01 | Application ECR repositories use immutable tags, scan on push and KMS | CM-14, SI-7, RA-5 | ADR-003 | ZPP-27 | - |
-| LOG-01 | A multi-region CloudTrail trail is logging | AU-2, AU-12 | - | ZPP-14 | - |
+| LOG-01 | A multi-region CloudTrail trail is logging, with log file validation, KMS encryption and Object Lock in compliance mode for at least 365 days | AU-2, AU-9, AU-11, AU-12 | - | ZPP-14, ZPP-112 | - |
 | DET-01 | GuardDuty is enabled | SI-4 | - | ZPP-111 | - |
 | GOV-01 | The monthly budget exists, at most 30 USD, with its 3 alerts | SA-2 | ADR-000 | ZPP-14 | - |
