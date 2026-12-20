@@ -1,0 +1,6 @@
+-c requirements.txt
+pytest==9.2.0
+moto==5.2.7
+ruff==0.17.8
+mypy==2.5.0
+types-PyYAML==6.0.12.20261220

@@ -1,0 +1,57 @@
+# -----------------------------------------------------------------------------
+# Control checks (evidence collector) on every pull request to main (ZPP-42).
+#
+# tools/control-checks: ruff (lint and format), mypy --strict, the unit tests
+# (moto and stubs: no AWS, no credentials), and the generated control matrix
+# must match controls.yaml. Dependencies are pinned with hashes and installed
+# with --require-hashes into a virtual environment on the runner's own
+# Python; no extra action is used.
+#
+# No path filter: it always runs (under a minute), so it can become a
+# required check. The scheduled run against AWS is a separate workflow
+# (step 2 of ZPP-42).
+# -----------------------------------------------------------------------------
+name: control-checks
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tools/control-checks
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned dependencies (hashes required)
+        run: |
+          python3 --version
+          python3 -m venv .venv
+          .venv/bin/pip install --disable-pip-version-check --require-hashes --no-deps -r requirements-dev.txt
+
+      - name: Lint and format
+        run: |
+          .venv/bin/ruff check .
+          .venv/bin/ruff format --check .
+
+      - name: Type check
+        run: .venv/bin/mypy
+
+      - name: Unit tests (no AWS)
+        run: .venv/bin/python -m pytest
+
+      - name: Control matrix matches controls.yaml
+        run: .venv/bin/python -m control_checks.matrix --check ../../docs/compliance/control-matrix.md
