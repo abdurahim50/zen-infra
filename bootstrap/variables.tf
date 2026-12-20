@@ -40,3 +40,13 @@ variable "github_frontend_repository_id" {
     error_message = "github_frontend_repository_id must be the numeric repository ID."
   }
 }
+
+variable "rehearsal_assumer_arn" {
+  description = "ARN of the SSO role allowed to assume the rehearsal ECR read role (ZPP-108). Contains the account ID and the SSO role suffix: kept out of git."
+  type        = string
+
+  validation {
+    condition     = can(regex("^arn:aws:iam::[0-9]{12}:role/aws-reserved/sso\\.amazonaws\\.com/([a-z0-9-]+/)?AWSReservedSSO_[A-Za-z0-9+=,.@_-]+$", var.rehearsal_assumer_arn))
+    error_message = "rehearsal_assumer_arn must be the ARN of an IAM Identity Center (SSO) role."
+  }
+}
