@@ -11,3 +11,7 @@ github_frontend_repository_id = "<ZEN_PHARMA_FRONTEND_REPO_ID>"
 # assumed-role form; use the IAM role ARN:
 # arn:aws:iam::<ACCOUNT_ID>:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_<NAME>_<SUFFIX>)
 rehearsal_assumer_arn = "<SSO_ROLE_ARN>"
+# ZPP-82: your IAM Identity Center user ID, for the ZppReadOnly assignment.
+# Find it with: aws identitystore list-users --identity-store-id <STORE_ID>
+#   --profile zpp-admin (STORE_ID from: aws sso-admin list-instances)
+readonly_principal_id = "<IDENTITY_CENTER_USER_ID>"

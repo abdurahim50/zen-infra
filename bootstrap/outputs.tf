@@ -25,3 +25,8 @@ output "rehearsal_ecr_read_role_arn" {
   description = "Role the Kyverno kind rehearsal assumes to mint a read-only ECR token (ZPP-108)"
   value       = aws_iam_role.rehearsal_ecr_read.arn
 }
+
+output "readonly_permission_set_name" {
+  description = "SSO permission set for read-only checks (ZPP-82): use it as sso_role_name in the zpp-readonly CLI profile"
+  value       = aws_ssoadmin_permission_set.readonly.name
+}
