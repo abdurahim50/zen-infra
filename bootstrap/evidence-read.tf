@@ -52,11 +52,15 @@ data "aws_iam_policy_document" "evidence_read" {
     resources = ["*"]
   }
 
-  # IAM-04: simulate the apply role's policy, and only that role.
+  # IAM-04 and IAM-06 (ZPP-116): simulate the apply and plan roles'
+  # policies, and only those roles.
   statement {
-    sid       = "SimulateApplyRole"
-    actions   = ["iam:SimulatePrincipalPolicy"]
-    resources = ["arn:aws:iam::${local.account_id}:role/${local.ci_role_names.apply}"]
+    sid     = "SimulatePipelineRoles"
+    actions = ["iam:SimulatePrincipalPolicy"]
+    resources = [
+      "arn:aws:iam::${local.account_id}:role/${local.ci_role_names.apply}",
+      "arn:aws:iam::${local.account_id}:role/${local.ci_role_names.plan}",
+    ]
   }
 
   # DATA-01: the state bucket's settings, never its objects.

@@ -42,6 +42,22 @@ def _break_apply_deny(aws: FakeAws) -> None:
     aws.overrides[("iam", "simulate_principal_policy")] = simulate("implicitDeny")
 
 
+def _plan_role_reads_data(aws: FakeAws) -> None:
+    # What AWS ReadOnlyAccess gave the plan role before ZPP-116.
+    aws.overrides[("iam", "simulate_principal_policy")] = simulate("allowed")
+
+
+def _plan_role_reads_log_objects(aws: FakeAws) -> None:
+    deny = simulate("implicitDeny")
+
+    def fn(ActionNames: list[str], **kw: object) -> dict[str, object]:
+        if ActionNames == ["s3:GetObject"]:
+            return simulate("allowed")(ActionNames=ActionNames)
+        return deny(ActionNames=ActionNames)
+
+    aws.overrides[("iam", "simulate_principal_policy")] = fn
+
+
 def _break_versioning(aws: FakeAws) -> None:
     boto3.client("s3").put_bucket_versioning(Bucket=_bucket(aws), VersioningConfiguration={"Status": "Suspended"})
 
@@ -176,6 +192,8 @@ BROKEN: list[tuple[str, Callable[[FakeAws], None], str]] = [
     ("root_mfa", _break_root_mfa, "root user has no MFA"),
     ("root_no_keys", _break_root_keys, "root user has access keys"),
     ("apply_role_denies", _break_apply_deny, "is not explicitly denied: iam:CreateUser"),
+    ("plan_role_no_data_reads", _plan_role_reads_data, "can read data: logs:GetLogEvents"),
+    ("plan_role_no_data_reads", _plan_role_reads_log_objects, "can read data: s3:GetObject"),
     ("state_bucket", _break_versioning, "versioning not enabled"),
     ("state_bucket", _break_encryption, "default encryption is not KMS"),
     ("state_bucket", _break_public_block, "public access block not complete"),

@@ -32,6 +32,12 @@ controls:
     check: sso_readonly
     nist: [AC-6, AC-12]
     ticket: ZPP-82
+  - id: IAM-06
+    title: The pipeline's plan role reads resource settings only, never data
+    check: plan_role_no_data_reads
+    nist: [AC-6, AC-3]
+    adr: ADR-002
+    ticket: ZPP-116
   - id: DATA-01
     title: Terraform state bucket is versioned, KMS-encrypted, private and ACL-free
     check: state_bucket
