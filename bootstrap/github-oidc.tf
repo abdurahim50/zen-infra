@@ -4,8 +4,8 @@
 # One OIDC provider per AWS account, plus two roles GitHub Actions can assume
 # with a short-lived token, so no AWS keys are stored in GitHub:
 #   zen-infra-plan   pull requests, and the main-branch review job in the
-#                    "dev-plan" environment (ZPP-94); read-only plus state
-#                    read and lock
+#                    "dev-plan" environment (ZPP-94); reads resource
+#                    settings only (ZPP-116), plus state read and lock
 #   zen-infra-apply  only jobs in the approved "dev" GitHub environment
 #
 # Applied by a human from a laptop, never by the pipeline: if the apply role
@@ -71,12 +71,72 @@ resource "aws_iam_role" "plan" {
   max_session_duration = 3600
 }
 
-# Plan refreshes every resource it manages, so it needs broad read access.
-# Accepted risk (ADR-002): narrow this after Sprint 3, once the resource
-# set is stable.
-resource "aws_iam_role_policy_attachment" "plan_readonly" {
-  role       = aws_iam_role.plan.name
-  policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
+# Plan refreshes every resource it manages, so it reads their settings, and
+# nothing else (ZPP-116, ADR-002 amendment). This replaces AWS
+# ReadOnlyAccess, which also read data: S3 objects, log events, parameter
+# values, table items, image layers and function code.
+#
+# Only metadata verbs (Describe, List, and named Get actions that return
+# settings), for the services our stacks manage, checked against the plan
+# role's calls in 90 days of CloudTrail history (DISC-116). A provider
+# upgrade or a new resource type that needs another read fails the pull
+# request plan with AccessDenied: add the action here in a reviewed change.
+# STS GetCallerIdentity needs no permission. KMS Decrypt and GenerateDataKey
+# are only for the state key (plan_state below).
+data "aws_iam_policy_document" "plan_read" {
+  statement {
+    sid = "ReadRegionalSettings"
+    actions = [
+      "ec2:Describe*",
+      "eks:Describe*",
+      "eks:List*",
+      "rds:Describe*",
+      "rds:ListTagsForResource",
+      "kms:Describe*",
+      "kms:List*",
+      "kms:GetKeyPolicy",
+      "kms:GetKeyRotationStatus",
+      "logs:DescribeLogGroups",
+      "logs:ListTagsForResource",
+      "logs:ListTagsLogGroup",
+      "ecr:DescribeRepositories",
+      "ecr:GetLifecyclePolicy",
+      "ecr:GetRepositoryPolicy",
+      "ecr:ListTagsForResource",
+    ]
+    resources = ["*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [local.region]
+    }
+  }
+
+  # envs/dev finds the SSO admin role by listing roles (cluster admin
+  # access entry), so ListRoles is account-wide.
+  statement {
+    sid       = "ListRoles"
+    actions   = ["iam:ListRoles"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "ReadWorkloadRoles"
+    actions = [
+      "iam:GetRole",
+      "iam:GetRolePolicy",
+      "iam:ListAttachedRolePolicies",
+      "iam:ListRolePolicies",
+    ]
+    resources = [local.workload_role_arns]
+  }
+}
+
+resource "aws_iam_role_policy" "plan_read" {
+  name   = "terraform-plan-read"
+  role   = aws_iam_role.plan.id
+  policy = data.aws_iam_policy_document.plan_read.json
 }
 
 # Plan reads state and takes the lock, so it may write .tflock objects and

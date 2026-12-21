@@ -24,6 +24,8 @@ STATE_KEY_ALIAS = "alias/zen-pharma-tfstate"
 ECR_KEY_ALIAS = "alias/zen-pharma-ecr"
 ECR_PREFIX = "zen-pharma/"
 APPLY_ROLE = "zen-infra-apply"
+PLAN_ROLE = "zen-infra-plan"
+AUDIT_LOG_BUCKET = "zen-pharma-cloudtrail-{account}-{region}"
 BUDGET_NAME = "zpp-monthly"
 BUDGET_MAX_USD = 30.0
 BUDGET_MIN_ALERTS = 3  # ZPP-14: alerts at 15, 24 and 30 USD
@@ -33,6 +35,21 @@ READONLY_SESSION = "PT4H"
 TRAIL_MIN_RETENTION_DAYS = 365
 # Identity actions the pipeline's apply role must be explicitly denied (ADR-002).
 APPLY_DENIED_ACTIONS = ("iam:CreateUser", "iam:CreateAccessKey", "iam:CreateLoginProfile")
+# IAM-06 (ZPP-116): data reads AWS ReadOnlyAccess allowed and the plan role
+# must not have. s3:GetObject is simulated on an audit log object, because
+# the plan role may read Terraform state objects.
+PLAN_DATA_READS = (
+    "logs:GetLogEvents",
+    "logs:FilterLogEvents",
+    "ssm:GetParameter",
+    "ssm:GetParameters",
+    "secretsmanager:GetSecretValue",
+    "dynamodb:GetItem",
+    "dynamodb:Scan",
+    "ecr:BatchGetImage",
+    "ecr:GetDownloadUrlForLayer",
+    "lambda:GetFunction",
+)
 
 
 def check(name: str) -> Callable[[Check], Check]:
@@ -86,6 +103,26 @@ def apply_role_denies(aws: Aws) -> Outcome:
     if not not_denied:
         return _ok(f"{APPLY_ROLE} is explicitly denied {', '.join(APPLY_DENIED_ACTIONS)}")
     return _fail(f"{APPLY_ROLE} is not explicitly denied: {', '.join(not_denied)}")
+
+
+@check("plan_role_no_data_reads")
+def plan_role_no_data_reads(aws: Aws) -> Outcome:
+    account = aws.account_id()
+    role_arn = f"arn:aws:iam::{account}:role/{PLAN_ROLE}"
+    log_object = f"arn:aws:s3:::{AUDIT_LOG_BUCKET.format(account=account, region=aws.region)}/AWSLogs/probe"
+    results = aws.call("iam", "simulate_principal_policy", PolicySourceArn=role_arn, ActionNames=list(PLAN_DATA_READS))[
+        "EvaluationResults"
+    ]
+    results += aws.call(
+        "iam", "simulate_principal_policy", PolicySourceArn=role_arn, ActionNames=["s3:GetObject"], ResourceArns=[log_object]
+    )["EvaluationResults"]
+    decisions = {r["EvalActionName"]: r["EvalDecision"] for r in results}
+    allowed = [a for a in (*PLAN_DATA_READS, "s3:GetObject") if decisions.get(a) not in ("implicitDeny", "explicitDeny")]
+    if not allowed:
+        return _ok(
+            f"{PLAN_ROLE} cannot read objects, log events, parameter or secret values, table items, image layers or function code"
+        )
+    return _fail(f"{PLAN_ROLE} can read data: {', '.join(allowed)}")
 
 
 @check("state_bucket")

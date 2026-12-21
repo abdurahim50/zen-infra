@@ -27,7 +27,7 @@ Findings that shaped the design:
 Choose **C**. Everything lives in the `bootstrap` stack, which a human applies from a laptop after review. The pipeline never applies `bootstrap`; if it could, it could change its own permissions.
 
 1. **One GitHub OIDC provider per account** (`token.actions.githubusercontent.com`, audience `sts.amazonaws.com`), owned by `bootstrap`.
-2. **`zen-infra-plan`**, trusted only for pull requests in `zen-infra` (exact subject match on the immutable IDs). Permissions: `ReadOnlyAccess`, read access to pipeline state (`envs/*`, `shared/*`) and write access only to the `.tflock` lock objects.
+2. **`zen-infra-plan`**, trusted only for pull requests in `zen-infra` (exact subject match on the immutable IDs). Permissions: `ReadOnlyAccess` (replaced by a settings-only read policy, see the ZPP-116 amendment), read access to pipeline state (`envs/*`, `shared/*`) and write access only to the `.tflock` lock objects.
 3. **`zen-infra-apply`**, trusted only for jobs in the `dev` GitHub environment. The environment's protection rules (required reviewer, `main` only) are the approval gate, and AWS enforces it because only an approved job receives that subject.
 4. **Apply permissions, four layers:**
    - **Allow** the services our stacks use (EC2/VPC, CloudWatch Logs, ECR, KMS, EKS, RDS, Secrets Manager, Elastic Load Balancing, Auto Scaling), in `us-east-1` only, plus read and write access to pipeline state.
@@ -50,7 +50,7 @@ Choose **C**. Everything lives in the `bootstrap` stack, which a human applies f
 | Risk | Why accepted now | Follow-up |
 |---|---|---|
 | Service-wide actions (`ec2:*`, `eks:*`, `rds:*`, `secretsmanager:*` and others) for the apply role | Region-locked, capped by the denies and the approval gate; the Sprint 3 resource set is not final | Narrow to the actions used, generated from CloudTrail with IAM Access Analyzer, after Sprint 3 |
-| `ReadOnlyAccess` on the plan role can read data across the account, including S3 objects | Dev holds no patient or production data | Replace with a listed set of read actions after Sprint 3 |
+| ~~`ReadOnlyAccess` on the plan role can read data across the account, including S3 objects~~ | | Closed by the ZPP-116 amendment below (Dec 2026) |
 | Whoever can push a branch controls the pull request workflow, so they can run any command with the plan role | Inherent to pull request plans; the role is read-only and fork pull requests get no token | Keep repository write access limited |
 | The plan role can delete `.tflock` objects and so break a running lock | Disruption, not escalation; workflow `concurrency` (ZPP-26) prevents overlapping runs | None |
 | Pull request plans can read pipeline state | State must not contain secrets | Sprint 3: RDS-managed master password, write-only or ephemeral arguments; proof that state holds no passwords |
@@ -82,6 +82,29 @@ Choose **C**. Everything lives in the `bootstrap` stack, which a human applies f
 - The plan role's trust changes, so this is a bootstrap change applied by a human from main.
 
 **Sources** (checked 2026-12-17): [GitHub Docs: OpenID Connect reference (subject claims for environments)](https://docs.github.com/en/actions/reference/security/oidc); [GitHub Docs: deployment environments (deployment branches, environment secrets)](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments); [Terraform: `terraform show -json`, JSON output format](https://developer.hashicorp.com/terraform/internals/json-format).
+
+## Amendment (2026-12-20): the plan role reads settings, never data (ZPP-116)
+
+**Context.** `ReadOnlyAccess` on `zen-infra-plan` was an accepted risk until the resource set was stable. Every `zen-infra` pull request assumes this role, and anyone who can push a branch controls that workflow. The IAM policy simulator showed the role could read S3 objects (the audit log bucket included), CloudWatch log events, SSM parameter values, DynamoDB items, ECR image layers and Lambda function code. Secret values were already refused. Plan needs none of these: it refreshes resource settings.
+
+| Option | Verdict |
+|---|---|
+| **A. Our own allow-list: metadata reads for the services our stacks manage, region-locked except IAM** (chosen) | Data reads are refused by default, for every AWS service, now and later |
+| B. Keep `ReadOnlyAccess` and deny the known data reads | Every new AWS service or data action is readable until someone adds a deny |
+| C. The exact action list generated from CloudTrail (IAM Access Analyzer) | Dev is destroyed most of the time, so the history misses reads; plans would fail in the next session |
+
+**Decision.**
+1. `ReadOnlyAccess` is removed. A new inline policy, `terraform-plan-read`, allows `Describe*` and `List*` for EC2, EKS, RDS and KMS, plus named actions that return settings: KMS key policy and rotation status, log group descriptions and tags, ECR repository, lifecycle policy, repository policy and tags. These are limited to `us-east-1` (`aws:RequestedRegion`). IAM: `ListRoles` (envs/dev finds the SSO admin role) and role, inline policy and attachment reads on `zen-pharma-*` roles only.
+2. The list was checked against 90 days of the role's CloudTrail event history (DISC-116, 1,879 events, 46 actions): every action is covered, and KMS `Decrypt` and `GenerateDataKey` stay limited to the state key (`terraform-state-read-and-lock`, unchanged).
+3. A new control, IAM-06, simulates the plan role weekly and fails if it can read data (the actions above, `s3:GetObject` simulated on an audit log object). The evidence role may now simulate the plan role as well as the apply role.
+
+**Consequences.**
+- A provider upgrade or new resource type that needs another read fails the pull request plan with `AccessDenied`. The fix is a reviewed bootstrap change to `terraform-plan-read`. This is intended: the plan role's reach changes only by review.
+- `ec2:Describe*` includes launch template versions and instance attributes, which can hold user data. Plan needs launch template reads for the node group; our user data holds no secrets (EKS bootstrap settings only). Accepted.
+- Proof: the simulator before and after apply (data reads allowed, then denied; settings reads allowed both times), then real pull request plans of `shared` and `envs/dev`. A full refresh with a running EKS cluster and RDS instance is checked again in the next paid session (ZPP-117).
+- This changes a CI role's permissions, so it is a bootstrap change applied by a human from main.
+
+**Sources** (checked 2026-12-20): [AWS managed policy reference: ReadOnlyAccess](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/ReadOnlyAccess.html); [AWS IAM: Testing IAM policies with the IAM policy simulator](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_testing-policies.html); [AWS IAM: global condition context keys (`aws:RequestedRegion`)](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html).
 
 ## Sources
 
