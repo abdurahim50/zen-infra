@@ -24,11 +24,13 @@ locals {
   alerts_rule_arn  = "arn:aws:events:${local.region}:${local.account_id}:rule/${local.findings_rule}"
   alerts_topic_arn = "arn:aws:sns:${local.region}:${local.account_id}:${local.alerts_name}"
 
-  # Rules allowed to publish to the alerts topic: GuardDuty findings, and
-  # changes to the audit trail (cloudtrail.tf, ZPP-112).
+  # Rules allowed to publish to the alerts topic: GuardDuty findings,
+  # changes to the audit trail (cloudtrail.tf, ZPP-112), and IAM trust and
+  # identity-provider changes (iam-alerts.tf, ZPP-114).
   alerts_rule_arns = [
     local.alerts_rule_arn,
     "arn:aws:events:${local.region}:${local.account_id}:rule/${local.trail_changes_rule}",
+    "arn:aws:events:${local.region}:${local.account_id}:rule/${local.trust_changes_rule}",
   ]
 
   # Plans this stack switches on or off. Base detection is not a feature
