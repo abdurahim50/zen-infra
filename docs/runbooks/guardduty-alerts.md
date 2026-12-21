@@ -1,4 +1,4 @@
-# GuardDuty alerts (ZPP-111)
+# Security alerts: GuardDuty, audit trail and IAM trust (ZPP-111, ZPP-112, ZPP-114)
 
 GuardDuty watches this account in us-east-1. Findings of severity 4 and up
 (Medium, High, Critical) are emailed through the `zen-pharma-security-alerts`
@@ -31,6 +31,17 @@ paid plans by default.
    CloudTrail for what it did; if it is your SSO session, sign out
    everywhere and re-register MFA.
 4. Record what happened and what was done in a Jira bug under ZPP-9.
+
+## Other emails on the same topic
+
+| Email starts with | Sent when | Expected? |
+|---|---|---|
+| `CloudTrail changed:` | Any trail is stopped, deleted, updated, or its selectors change (ZPP-112) | Only during a bootstrap apply that changes the trail |
+| `IAM trust changed:` | A role's trust policy is updated, or an OIDC or SAML identity provider is created, changed or deleted (ZPP-114) | Only during an apply that changes a trust policy |
+
+Anything not explained by a planned apply is an incident: open the event in
+CloudTrail > Event history, read the new trust policy or trail settings,
+and revert by re-applying the stack that owns the resource.
 
 ## Test the alert path
 

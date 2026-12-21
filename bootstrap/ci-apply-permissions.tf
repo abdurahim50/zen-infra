@@ -56,8 +56,6 @@ data "aws_iam_policy_document" "apply" {
       "secretsmanager:*",
       "elasticloadbalancing:*",
       "autoscaling:*",
-      "ssm:GetParameter",
-      "ssm:GetParameters",
     ]
     resources = ["*"]
     condition {
@@ -65,6 +63,18 @@ data "aws_iam_policy_document" "apply" {
       variable = "aws:RequestedRegion"
       values   = [local.region]
     }
+  }
+
+  # ZPP-114: SSM reads only for AWS public parameters (EKS and AL2023 AMI
+  # IDs) and our own namespace. Our stacks read none today.
+  statement {
+    sid     = "ReadPublicAndOwnParameters"
+    effect  = "Allow"
+    actions = ["ssm:GetParameter", "ssm:GetParameters"]
+    resources = [
+      "arn:aws:ssm:${local.region}::parameter/aws/service/*",
+      "arn:aws:ssm:${local.region}:${local.account_id}:parameter/zen-pharma/*",
+    ]
   }
 
   statement {
@@ -368,6 +378,33 @@ data "aws_iam_policy_document" "apply" {
       local.trail_bucket_arn,
       "${local.trail_bucket_arn}/*",
     ]
+  }
+
+  # ZPP-114: key administration only on our keys. Every pipeline key (ECR,
+  # RDS, EKS) carries Project = zen-pharma from default_tags; a key without
+  # that tag (another team's, or untagged) cannot be re-keyed, disabled or
+  # deleted. A missing tag counts as "not equal", so untagged keys are
+  # refused too. kms:TagResource is not listed: CreateKey with tags needs
+  # it before the key exists. Residual: a compromised apply could tag a
+  # foreign key and administer it a few minutes later; bootstrap keys stay
+  # protected by their own key policies and ProtectStateKey.
+  statement {
+    sid    = "KmsAdminOnlyOnZenPharmaKeys"
+    effect = "Deny"
+    actions = [
+      "kms:PutKeyPolicy",
+      "kms:ScheduleKeyDeletion",
+      "kms:CancelKeyDeletion",
+      "kms:DisableKey",
+      "kms:DisableKeyRotation",
+      "kms:UpdateKeyDescription",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringNotEquals"
+      variable = "aws:ResourceTag/Project"
+      values   = ["zen-pharma"]
+    }
   }
 
   statement {
