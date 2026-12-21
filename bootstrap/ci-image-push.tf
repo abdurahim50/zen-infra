@@ -2,19 +2,29 @@
 # Image push role for the application repositories (ADR-003)
 #
 # GitHub Actions in zen-pharma-backend and zen-pharma-frontend assume this
-# role through OIDC to push images to the shared registry. Only workflows on
-# main can assume it: pull requests and feature branches build and scan but
-# never publish. Permissions cover our zen-pharma/* repositories only.
+# role through OIDC to push images to the shared registry. Only the three
+# publish workflows, on main, can assume it (ZPP-115): both app repos put
+# job_workflow_ref in their OIDC subject, so the subject names the exact
+# workflow file. Any other workflow on main, a pull request or a branch is
+# refused. Permissions cover our zen-pharma/* repositories only.
 #
 # Named outside zen-pharma-* so the pipeline's apply role cannot change it,
 # and listed in the apply role's explicit denies as a second layer.
 # -----------------------------------------------------------------------------
 
 locals {
-  app_subjects = [
-    "repo:abdurahim50@${var.github_owner_id}/zen-pharma-backend@${var.github_backend_repository_id}:ref:refs/heads/main",
-    "repo:abdurahim50@${var.github_owner_id}/zen-pharma-frontend@${var.github_frontend_repository_id}:ref:refs/heads/main",
-  ]
+  # Subject format with the repos' OIDC customization (ZPP-115, probed):
+  # repo:OWNER@ID/REPO@ID:ref:REF:job_workflow_ref:OWNER/REPO/.github/workflows/FILE@REF
+  publish_workflows = {
+    "zen-pharma-backend"  = { id = var.github_backend_repository_id, files = ["inventory-ci.yml", "notification-ci.yml"] }
+    "zen-pharma-frontend" = { id = var.github_frontend_repository_id, files = ["ui-ci.yml"] }
+  }
+  app_subjects = flatten([
+    for repo, cfg in local.publish_workflows : [
+      for f in cfg.files :
+      "repo:abdurahim50@${var.github_owner_id}/${repo}@${cfg.id}:ref:refs/heads/main:job_workflow_ref:abdurahim50/${repo}/.github/workflows/${f}@refs/heads/main"
+    ]
+  ])
   # Must match the repository namespace in shared/ecr.tf (zen-pharma/<service>).
   app_repositories_arn = "arn:aws:ecr:${local.region}:${local.account_id}:repository/zen-pharma/*"
 }
@@ -35,7 +45,7 @@ data "aws_iam_policy_document" "image_push_trust" {
       values   = ["sts.amazonaws.com"]
     }
 
-    # Exact subjects: main of the two app repositories, nothing else.
+    # Exact subjects: the three publish workflows on main, nothing else.
     condition {
       test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
@@ -46,7 +56,7 @@ data "aws_iam_policy_document" "image_push_trust" {
 
 resource "aws_iam_role" "image_push" {
   name                 = local.ci_role_names.image_push
-  description          = "GitHub Actions: push images from main of the zen-pharma app repositories to ECR"
+  description          = "GitHub Actions: push images from the publish workflows on main of the zen-pharma app repositories to ECR"
   assume_role_policy   = data.aws_iam_policy_document.image_push_trust.json
   max_session_duration = 3600
 }

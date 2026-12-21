@@ -63,6 +63,16 @@ When production moves to its own account, the repositories move to an artifacts 
 
 **Controls (mapped, not certified):** NIST SP 800-53 SI-7 (software, firmware and information integrity) and CM-14 (signed components); NIST SSDF PS.2 (provide a mechanism for verifying software release integrity).
 
+## Amendment (2026-12-20): only the publish workflows may push (ZPP-115)
+
+**Decision.** The push role trusts the three publish workflows on `main` by name, not every workflow on `main`. Both app repositories customise their GitHub OIDC subject to `repo`, `context` and `job_workflow_ref`, keeping the immutable owner and repository IDs, so the subject reads `repo:OWNER@ID/REPO@ID:ref:refs/heads/main:job_workflow_ref:OWNER/REPO/.github/workflows/FILE@refs/heads/main`. The trust lists exactly `inventory-ci.yml`, `notification-ci.yml` (backend) and `ui-ci.yml` (frontend).
+
+**Why.** With the plain `ref:refs/heads/main` subject, any workflow file that runs on `main` with `id-token: write` could assume the role, including one triggered by `pull_request_target` or `workflow_run`, which run on `main` with code from a pull request. The 2026-11-10 scan flagged this as critical; no such workflow existed.
+
+**How it was checked.** The exact subject format is not spelled out in GitHub's documentation for immutable IDs combined with `include_claim_keys`, so it was probed: a temporary workflow on a test branch compared its token's `sub` with the string built from its own context (match), without calling AWS or printing the token. A workflow guard in each app repository (ZPP-115, after the trust change) fails on `pull_request_target` and `workflow_run` triggers and on `id-token: write` outside a `publish` job.
+
+**Consequence.** Adding or renaming a publish workflow needs a bootstrap change to the push role's trust. The signing identity checked by Cosign and Kyverno (ADR-011) is unchanged: it comes from the Fulcio certificate, not from the AWS trust.
+
 ## Sources
 
 Checked **2026-11-03**:
@@ -82,3 +92,8 @@ Checked **2026-12-01** (amendment):
 - [Kyverno 1.13 release announcement (SigstoreBundle)](https://kyverno.io/blog/2024/10/30/announcing-kyverno-release-1.13/)
 - [Sigstore Fulcio: certificate extension OIDs](https://github.com/sigstore/fulcio/blob/main/docs/oid-info.md) (checked 2026-12-02)
 - [Sigstore Rekor: DSSE entry type](https://github.com/sigstore/rekor/blob/main/pkg/types/dsse/README.md) (checked 2026-12-02)
+
+Checked **2026-12-20** (amendment, ZPP-115):
+
+- [GitHub: OpenID Connect reference (subject claims, immutable IDs, customization)](https://docs.github.com/en/actions/reference/security/oidc)
+- [GitHub changelog: immutable subject claims for Actions OIDC tokens](https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens)
