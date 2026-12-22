@@ -73,6 +73,8 @@ When production moves to its own account, the repositories move to an artifacts 
 
 **Consequence.** Adding or renaming a publish workflow needs a bootstrap change to the push role's trust. The signing identity checked by Cosign and Kyverno (ADR-011) is unchanged: it comes from the Fulcio certificate, not from the AWS trust.
 
+**Update (2026-12-21, ZPP-55).** `auth-ci.yml` (backend) is added for auth-service (ADR-013), so the trust lists four workflows: `inventory-ci.yml`, `notification-ci.yml`, `auth-ci.yml` (backend) and `ui-ci.yml` (frontend). Same subject format, same exact match; nothing else changes. Before auth-service runs on EKS, the admission policy (ADR-011) needs its own signer entry, `auth-ci.yml` for `zen-pharma/auth-service`.
+
 ## Sources
 
 Checked **2026-11-03**:

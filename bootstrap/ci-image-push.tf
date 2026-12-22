@@ -2,7 +2,7 @@
 # Image push role for the application repositories (ADR-003)
 #
 # GitHub Actions in zen-pharma-backend and zen-pharma-frontend assume this
-# role through OIDC to push images to the shared registry. Only the three
+# role through OIDC to push images to the shared registry. Only the listed
 # publish workflows, on main, can assume it (ZPP-115): both app repos put
 # job_workflow_ref in their OIDC subject, so the subject names the exact
 # workflow file. Any other workflow on main, a pull request or a branch is
@@ -16,7 +16,8 @@ locals {
   # Subject format with the repos' OIDC customization (ZPP-115, probed):
   # repo:OWNER@ID/REPO@ID:ref:REF:job_workflow_ref:OWNER/REPO/.github/workflows/FILE@REF
   publish_workflows = {
-    "zen-pharma-backend"  = { id = var.github_backend_repository_id, files = ["inventory-ci.yml", "notification-ci.yml"] }
+    # auth-ci.yml added for auth-service (ZPP-55, ADR-013).
+    "zen-pharma-backend"  = { id = var.github_backend_repository_id, files = ["inventory-ci.yml", "notification-ci.yml", "auth-ci.yml"] }
     "zen-pharma-frontend" = { id = var.github_frontend_repository_id, files = ["ui-ci.yml"] }
   }
   app_subjects = flatten([
@@ -45,7 +46,7 @@ data "aws_iam_policy_document" "image_push_trust" {
       values   = ["sts.amazonaws.com"]
     }
 
-    # Exact subjects: the three publish workflows on main, nothing else.
+    # Exact subjects: the listed publish workflows on main, nothing else.
     condition {
       test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
