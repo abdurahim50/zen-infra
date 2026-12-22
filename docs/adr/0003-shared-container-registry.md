@@ -75,6 +75,8 @@ When production moves to its own account, the repositories move to an artifacts 
 
 **Update (2026-12-21, ZPP-55).** `auth-ci.yml` (backend) is added for auth-service (ADR-013), so the trust lists four workflows: `inventory-ci.yml`, `notification-ci.yml`, `auth-ci.yml` (backend) and `ui-ci.yml` (frontend). Same subject format, same exact match; nothing else changes. Before auth-service runs on EKS, the admission policy (ADR-011) needs its own signer entry, `auth-ci.yml` for `zen-pharma/auth-service`.
 
+**Update (2026-12-22, ZPP-54).** `gateway-ci.yml` (backend) is added for the API gateway (ADR-013, ZPP-54), so the trust lists five workflows: `inventory-ci.yml`, `notification-ci.yml`, `auth-ci.yml`, `gateway-ci.yml` (backend) and `ui-ci.yml` (frontend). Same subject format, same exact match; nothing else changes. Before the gateway runs on EKS, the admission policy (ADR-011) needs its signer entry, `gateway-ci.yml` for `zen-pharma/api-gateway`.
+
 ## Sources
 
 Checked **2026-11-03**:

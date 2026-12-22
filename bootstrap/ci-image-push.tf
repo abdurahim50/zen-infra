@@ -16,8 +16,9 @@ locals {
   # Subject format with the repos' OIDC customization (ZPP-115, probed):
   # repo:OWNER@ID/REPO@ID:ref:REF:job_workflow_ref:OWNER/REPO/.github/workflows/FILE@REF
   publish_workflows = {
-    # auth-ci.yml added for auth-service (ZPP-55, ADR-013).
-    "zen-pharma-backend"  = { id = var.github_backend_repository_id, files = ["inventory-ci.yml", "notification-ci.yml", "auth-ci.yml"] }
+    # auth-ci.yml added for auth-service (ZPP-55, ADR-013); gateway-ci.yml for
+    # the API gateway (ZPP-54).
+    "zen-pharma-backend"  = { id = var.github_backend_repository_id, files = ["inventory-ci.yml", "notification-ci.yml", "auth-ci.yml", "gateway-ci.yml"] }
     "zen-pharma-frontend" = { id = var.github_frontend_repository_id, files = ["ui-ci.yml"] }
   }
   app_subjects = flatten([
