@@ -77,6 +77,8 @@ When production moves to its own account, the repositories move to an artifacts 
 
 **Update (2026-12-22, ZPP-54).** `gateway-ci.yml` (backend) is added for the API gateway (ADR-013, ZPP-54), so the trust lists five workflows: `inventory-ci.yml`, `notification-ci.yml`, `auth-ci.yml`, `gateway-ci.yml` (backend) and `ui-ci.yml` (frontend). Same subject format, same exact match; nothing else changes. Before the gateway runs on EKS, the admission policy (ADR-011) needs its signer entry, `gateway-ci.yml` for `zen-pharma/api-gateway`.
 
+**Update (2026-12-24, ZPP-56).** `catalog-ci.yml` (backend) is added for the drug catalog service (ZPP-56), so the trust lists six workflows: `inventory-ci.yml`, `notification-ci.yml`, `auth-ci.yml`, `gateway-ci.yml`, `catalog-ci.yml` (backend) and `ui-ci.yml` (frontend). Same subject format, same exact match; nothing else changes. Before the catalog runs on EKS, the admission policy (ADR-011) needs its signer entry, `catalog-ci.yml` for `zen-pharma/drug-catalog-service`.
+
 ## Sources
 
 Checked **2026-11-03**:
