@@ -79,6 +79,8 @@ When production moves to its own account, the repositories move to an artifacts 
 
 **Update (2026-12-24, ZPP-56).** `catalog-ci.yml` (backend) is added for the drug catalog service (ZPP-56), so the trust lists six workflows: `inventory-ci.yml`, `notification-ci.yml`, `auth-ci.yml`, `gateway-ci.yml`, `catalog-ci.yml` (backend) and `ui-ci.yml` (frontend). Same subject format, same exact match; nothing else changes. Before the catalog runs on EKS, the admission policy (ADR-011) needs its signer entry, `catalog-ci.yml` for `zen-pharma/drug-catalog-service`.
 
+**Update (2026-12-26, ZPP-58).** `supplier-ci.yml` (backend) is added for the supplier service (ZPP-58), so the trust lists seven workflows: `inventory-ci.yml`, `notification-ci.yml`, `auth-ci.yml`, `gateway-ci.yml`, `catalog-ci.yml`, `supplier-ci.yml` (backend) and `ui-ci.yml` (frontend). Same subject format, same exact match; nothing else changes. The `zen-pharma/supplier-service` repository already exists (`shared/ecr.tf`). Before the supplier service runs on EKS, the admission policy (ADR-011) needs its signer entry, `supplier-ci.yml` for `zen-pharma/supplier-service`.
+
 ## Sources
 
 Checked **2026-11-03**:
